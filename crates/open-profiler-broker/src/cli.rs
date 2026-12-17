@@ -69,7 +69,7 @@ Custody store:
   OPENPROFILER_BROKER_HOME, defaulting to ~/.openprofiler/broker
 
 The full declaration, including what a minted token carries per auth kind, is
-docs/broker-cli.md in the openProfiler repository.";
+https://github.com/opensoft/openProfiler-spec/blob/main/docs/broker-cli.md";
 
 #[derive(Serialize)]
 struct ErrorBody<'a> {
