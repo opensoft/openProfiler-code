@@ -29,6 +29,12 @@ authenticated principal for each workload scope. For a human supply null
 Maintain publisher renewal before expiry and keep provider credentials in the
 existing provider runtimes.
 
+Each account in a list response includes a boolean `can_manage` for the
+authenticated caller. Only a human with the matching management grant sees
+`true`. A missing flag means read-only on newer desktops. Upgrade the service
+before upgrading manager desktops. The service checks the current grant on
+every write, including retries. Account use and management remain independent.
+
 For the desktop, set `OPENPROFILER_COMPANY_CONFIG` to a locally provisioned
 JSON file. Configure the public OIDC client with PKCE S256 and loopback
 `http://127.0.0.1:<ephemeral-port>/callback` redirects. The service audience must

@@ -62,8 +62,15 @@ pub struct WriteResult {
 }
 
 #[derive(Debug, serde::Serialize)]
+pub struct ListedAccount {
+    #[serde(flatten)]
+    pub account: Account,
+    pub can_manage: bool,
+}
+
+#[derive(Debug, serde::Serialize)]
 pub struct AccountPage {
-    pub accounts: Vec<Account>,
+    pub accounts: Vec<ListedAccount>,
     pub next_cursor: Option<String>,
 }
 
@@ -342,7 +349,7 @@ impl Store {
             .filter(|grant| provider.is_none_or(|value| value == grant.account.provider))
             .map(|grant| {
                 let key = &grant.account;
-                (format!("{}/{}", key.provider, key.account_ref), key)
+                (format!("{}/{}", key.provider, key.account_ref), grant)
             })
             .filter(|(token, _)| cursor.is_none_or(|cursor| token.as_str() > cursor))
             .collect();
@@ -358,19 +365,29 @@ impl Store {
             );
             let statement = self.sql(&query);
             let mut query = sqlx::query(&statement).bind(company);
-            for (_, key) in &selected {
+            for (_, grant) in &selected {
+                let key = &grant.account;
                 query = query.bind(&key.provider).bind(&key.account_ref);
             }
             let rows = query.fetch_all(&mut *tx).await?;
             for row in &rows {
                 let provider: String = row.try_get("provider")?;
                 let reference: String = row.try_get("account_ref")?;
-                accounts.push(account(row, &scope, company, &provider, &reference)?);
+                let cursor = format!("{provider}/{reference}");
+                let index = selected
+                    .binary_search_by(|(key, _)| key.cmp(&cursor))
+                    .map_err(|_| Fault::Unavailable)?;
+                accounts.push(ListedAccount {
+                    account: account(row, &scope, company, &provider, &reference)?,
+                    can_manage: selected[index].1.can_manage(),
+                });
             }
             if accounts.len() != selected.len() {
                 return Err(Fault::Unavailable);
             }
-            accounts.sort_by_cached_key(|a| format!("{}/{}", a.provider, a.account_ref));
+            accounts.sort_by_cached_key(|a| {
+                format!("{}/{}", a.account.provider, a.account.account_ref)
+            });
         }
         tx.commit().await?;
         let next_cursor = if more {
@@ -454,7 +471,7 @@ impl Store {
         let grant = scope
             .grant(principal, provider, reference)
             .ok_or(Fault::NotFound)?;
-        if !grant.manage || grant.workload.is_some() {
+        if !grant.can_manage() {
             return Err(Fault::Action);
         }
         let statement = self.sql("SELECT status,revision FROM company_account WHERE company_id=? AND provider=? AND account_ref=? FOR UPDATE");

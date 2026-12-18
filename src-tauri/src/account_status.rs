@@ -620,6 +620,8 @@ struct Account {
     status: String,
     revision: Option<String>,
     display_name: Option<String>,
+    #[serde(default)]
+    can_manage: bool,
 }
 #[derive(Deserialize)]
 struct Admission {
@@ -1278,6 +1280,21 @@ mod tests {
     }
 
     #[test]
+    fn inventory_permissions_require_an_explicit_boolean() {
+        let mut record = serde_json::json!({
+            "company_id": "company", "provider": "claude", "account_ref": "shared",
+            "status": "active", "revision": "7"
+        });
+        let legacy: Account = serde_json::from_value(record.clone()).unwrap();
+        assert!(!legacy.can_manage);
+        record["can_manage"] = true.into();
+        let editor: Account = serde_json::from_value(record.clone()).unwrap();
+        assert!(editor.can_manage);
+        record["can_manage"] = "true".into();
+        assert!(serde_json::from_value::<Account>(record).is_err());
+    }
+
+    #[test]
     fn validates_status_acknowledgements_and_distinguishes_conflicts() {
         let edit = Edit {
             company_id: "company".into(),
@@ -1294,6 +1311,7 @@ mod tests {
             status: status.into(),
             revision: Some(revision.into()),
             display_name: None,
+            can_manage: false,
         };
         let ack = |name, status, revision, outcome: &str| WriteAcknowledgement {
             account: account(name, status, revision),

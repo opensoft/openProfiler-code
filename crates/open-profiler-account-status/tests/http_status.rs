@@ -86,6 +86,8 @@ fn projection(generation: i64, assigned: bool) -> Value {
         grant("operator", "A", true, true, Value::Null),
         grant("operator", "a", true, true, Value::Null),
         grant("desktop2", "A", true, false, Value::Null),
+        grant("mixed", "A", false, true, Value::Null),
+        grant("mixed", "a", true, false, Value::Null),
         grant("factory2", "a", true, false, workload("ledger")),
     ];
     if assigned {
@@ -95,7 +97,7 @@ fn projection(generation: i64, assigned: bool) -> Value {
     json!({"generation":generation,"expires_at":model::now()+3600,
         "accounts":[{"account":account("A"),"display_name":"Company account A"},
                    {"account":account("a"),"display_name":"A distinct account"}],
-        "members":(["operator","desktop2","hermes","factory1","factory2","empty"].map(principal)),
+        "members":(["operator","desktop2","hermes","factory1","factory2","empty","mixed"].map(principal)),
         "grants":grants})
 }
 
@@ -188,12 +190,28 @@ async fn account_status_contract_on_real_database() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(first["accounts"].as_array().unwrap().len(), 1);
     assert_eq!(first["accounts"][0]["account_ref"], "A");
+    assert_eq!(first["accounts"][0]["can_manage"], true);
+    for reader in ["desktop2", "hermes"] {
+        let (status, page) = send(&app, "GET", &prefix, &token(reader), Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(page["accounts"][0]["account_ref"], "A");
+        assert_eq!(page["accounts"][0]["can_manage"], false);
+    }
+    let (status, mixed) = send(&app, "GET", &prefix, &token("mixed"), Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    let rows = mixed["accounts"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["account_ref"], "A");
+    assert_eq!(rows[0]["can_manage"], true);
+    assert_eq!(rows[1]["account_ref"], "a");
+    assert_eq!(rows[1]["can_manage"], false);
     assert_eq!(first["next_cursor"], "claude/A");
     let second_path = format!("{prefix}?provider=claude&limit=1&cursor=claude%2FA");
     let (status, second) = send(&fresh, "GET", &second_path, &operator, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(second["accounts"].as_array().unwrap().len(), 1);
     assert_eq!(second["accounts"][0]["account_ref"], "a");
+    assert_eq!(second["accounts"][0]["can_manage"], true);
     assert!(second["next_cursor"].is_null());
     let (status, restricted) =
         send(&fresh, "GET", &second_path, &token("desktop2"), Value::Null).await;
