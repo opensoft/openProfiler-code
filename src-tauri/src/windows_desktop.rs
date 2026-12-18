@@ -11,6 +11,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LP
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -108,7 +109,7 @@ fn matching_processes() -> io::Result<Vec<DesktopProcess>> {
     let mut has_entry = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
     while has_entry {
         if let Some(path) = process_path(entry.th32ProcessID) {
-            if package_family_from_path(&path).is_some() {
+            if is_desktop_process(&path, || process_session(entry.th32ProcessID)) {
                 processes.push(DesktopProcess {
                     id: entry.th32ProcessID,
                     path,
@@ -121,6 +122,28 @@ fn matching_processes() -> io::Result<Vec<DesktopProcess>> {
         CloseHandle(snapshot);
     }
     Ok(processes)
+}
+
+fn process_session(id: u32) -> Option<u32> {
+    let mut session = 0;
+    let found = unsafe { ProcessIdToSessionId(id, &mut session) };
+    (found != 0).then_some(session)
+}
+
+fn is_desktop_process(path: &std::path::Path, session: impl FnOnce() -> Option<u32>) -> bool {
+    match package_family_from_path(path) {
+        None => false,
+        Some(CODEX_PACKAGE_FAMILY) => {
+            // Only the packaged system service outlives a normal desktop exit.
+            // A failed session lookup must still block credential replacement.
+            let service = path
+                .to_string_lossy()
+                .to_ascii_lowercase()
+                .ends_with(r"__2p2nqsd0c76g0\app\resources\codex-windows-sandbox-service.exe");
+            !service || session() != Some(0)
+        }
+        Some(_) => true,
+    }
 }
 
 fn process_path(process_id: u32) -> Option<PathBuf> {
@@ -202,6 +225,34 @@ mod tests {
             )),
             Some(CHATGPT_PACKAGE_FAMILY)
         );
+    }
+
+    #[test]
+    fn excludes_only_the_packaged_codex_service_in_session_zero() {
+        let package =
+            Path::new(r"C:\Program Files\WindowsApps\OpenAI.Codex_1.2.3.0_x64__2p2nqsd0c76g0");
+        let service = package.join(r"app\resources\Codex-Windows-Sandbox-Service.exe");
+        assert!(!is_desktop_process(&service, || Some(0)));
+        assert!(is_desktop_process(&service, || Some(1)));
+        assert!(is_desktop_process(&service, || None));
+        for file in [
+            r"app\Codex.exe",
+            r"app\resources\tray.exe",
+            r"app\codex-windows-sandbox-service.exe",
+        ] {
+            assert!(is_desktop_process(&package.join(file), || Some(0)));
+            assert!(is_desktop_process(&package.join(file), || Some(1)));
+        }
+    }
+
+    #[test]
+    fn keeps_chatgpt_processes_and_ignores_unrelated_services() {
+        let package = Path::new(
+            r"C:\Program Files\WindowsApps\OpenAI.ChatGPT-Desktop_1.2.3.0_x64__2p2nqsd0c76g0",
+        );
+        let file = r"app\resources\codex-windows-sandbox-service.exe";
+        assert!(is_desktop_process(&package.join(file), || Some(0)));
+        assert!(!is_desktop_process(Path::new(file), || Some(0)));
     }
 
     #[test]
