@@ -63,6 +63,7 @@ impl Authority for Fake {
                 input().expected_account,
                 "private",
                 &s.secret_name,
+                "0123456789abcdef0123456789abcdef",
             )?,
             permissions: s.rights.clone(),
         }))
@@ -338,7 +339,15 @@ fn reject_paths_urls_and_unapproved_locator_syntax() {
         ("good", ""),
         ("good", "/secrets/k"),
     ] {
-        assert!(Binding::gateway("red", "build", input().expected_account, vault, name).is_err());
+        assert!(Binding::gateway(
+            "red",
+            "build",
+            input().expected_account,
+            vault,
+            name,
+            "0123456789abcdef0123456789abcdef"
+        )
+        .is_err());
     }
 }
 

@@ -42,15 +42,15 @@ pub struct Broker<A> {
     authority: A,
     company: String,
     issuer: String,
-    audience: String,
+    pub(crate) audience: String,
 }
 
 /// Never transferable on the wire. Consumed even when the release is refused.
 #[must_use]
 pub struct Pending<'a, A> {
     broker: &'a Broker<A>,
-    binding: Binding,
-    operation: Admission,
+    pub(crate) binding: Binding,
+    pub(crate) operation: Admission,
     revision: i64,
 }
 
@@ -171,22 +171,27 @@ impl<A: Authority> Broker<A> {
 }
 
 impl<A: Authority> Pending<'_, A> {
-    /// Re-resolve after any wait. The synchronous handoff runs only after both checks.
-    /// Consumers cannot serialize or clone this value or access the protected locator.
-    pub async fn release(
-        self,
-        handoff: impl FnOnce(&Binding, &Admission) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        let (binding, _) = self
+    pub(crate) async fn refresh(&mut self) -> Result<(), Error> {
+        let (_, revision) = self
             .broker
             .authorize(
                 &self.operation,
-                &self.binding.id,
+                self.binding.id(),
                 Some(&self.binding),
                 self.revision,
             )
             .await?;
-        handoff(&binding, &self.operation)
+        self.revision = revision;
+        Ok(())
+    }
+    /// Re-resolve after any wait. The synchronous handoff runs only after both checks.
+    /// Consumers cannot serialize or clone this value or access the protected locator.
+    pub async fn release(
+        mut self,
+        handoff: impl FnOnce(&Binding, &Admission) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.refresh().await?;
+        handoff(&self.binding, &self.operation)
     }
 }
 

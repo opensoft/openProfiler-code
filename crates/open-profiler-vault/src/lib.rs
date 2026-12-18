@@ -49,3 +49,9 @@ mod status;
 pub use binding::{Binding, Permission, Principal, Scope};
 pub use policy::{Admission, Authority, Broker, Pending, Verdict};
 pub use status::{Decision, StatusReply};
+
+mod delivery;
+pub use delivery::{Delivery, GatewaySecret, TrustedGateway, VersionedVault};
+
+mod azure;
+pub use azure::AzureVault;

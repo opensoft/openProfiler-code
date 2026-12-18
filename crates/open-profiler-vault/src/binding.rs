@@ -30,8 +30,9 @@ pub struct Binding {
     pub(crate) company: String,
     pub(crate) id: String,
     pub(crate) account: Account,
-    vault_alias: String,
-    secret_name: String,
+    pub(crate) vault_alias: String,
+    pub(crate) secret_name: String,
+    version: String,
 }
 pub(crate) fn key(s: &str) -> bool {
     !s.is_empty()
@@ -55,8 +56,11 @@ impl Binding {
         account: Account,
         vault_alias: &str,
         secret_name: &str,
+        version: &str,
     ) -> Result<Self, Error> {
-        if !key(company)
+        if version.len() != 32
+            || !version.bytes().all(|b| b.is_ascii_hexdigit())
+            || !key(company)
             || !key(id)
             || !key(&account.provider)
             || account.provider.len() > 32
@@ -76,9 +80,13 @@ impl Binding {
             account,
             vault_alias: vault_alias.into(),
             secret_name: secret_name.into(),
+            version: version.to_ascii_lowercase(),
         })
     }
 
+    pub fn version(&self) -> &str {
+        &self.version
+    }
     pub fn id(&self) -> &str {
         &self.id
     }
