@@ -35,10 +35,7 @@ pub struct Review {
     grants: BTreeSet<String>,
     issued: i64,
     expires: i64,
-    local: LocalStore,
-    fingerprint: [u8; 32],
-    original: Option<[u8; 32]>,
-    changes: Vec<Change>,
+    plan: LocalPlan,
     cancelled: bool,
     result: Option<(String, Report)>,
 }
@@ -66,12 +63,7 @@ impl Catalog {
                 self.profiles.get(id).cloned().ok_or(Error::NotFound)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let snapshot = local.snapshot(&profiles)?;
-        let mut changes = Vec::new();
-        for p in profiles {
-            let action = snapshot.action(&self.source.company, &p, local.occupied(&p)?);
-            changes.push(Change { profile: p, action });
-        }
+        let plan = LocalPlan::prepare(local, &self.source.company, profiles)?;
         Ok(Review {
             who: who.clone(),
             source: self.source.clone(),
@@ -80,10 +72,7 @@ impl Catalog {
             grants: g.profile_ids,
             issued: now,
             expires: g.expires_at.min(now.saturating_add(300)),
-            local: local.clone(),
-            fingerprint: snapshot.fingerprint,
-            original: snapshot.original,
-            changes,
+            plan,
             cancelled: false,
             result: None,
         })
@@ -92,11 +81,11 @@ impl Catalog {
 
 impl Review {
     pub fn changes(&self) -> &[Change] {
-        &self.changes
+        &self.plan.changes
     }
     pub fn cancel(&mut self) {
         self.cancelled = true;
-        self.changes.clear();
+        self.plan.changes.clear();
         self.grants.clear();
         self.result = None;
     }
@@ -135,7 +124,7 @@ impl Review {
         request_id: &str,
         mut refresh: impl FnMut() -> Result<(Grants, i64), Error>,
     ) -> Result<Report, Error> {
-        if local != &self.local || !super::identity::key(request_id) {
+        if local != &self.plan.local || !super::identity::key(request_id) {
             return Err(Error::ReviewChanged);
         }
         self.check(c, actor, &mut refresh)?;
@@ -146,6 +135,45 @@ impl Review {
                 Err(Error::ReviewChanged)
             };
         }
+        let report = self
+            .plan
+            .commit(&self.source.company, || self.check(c, actor, &mut refresh))?;
+        self.result = Some((request_id.to_owned(), report.clone()));
+        Ok(report)
+    }
+}
+
+pub(crate) struct LocalPlan {
+    local: LocalStore,
+    fingerprint: [u8; 32],
+    original: Option<[u8; 32]>,
+    pub(crate) changes: Vec<Change>,
+}
+impl LocalPlan {
+    pub(crate) fn prepare(
+        local: &LocalStore,
+        company: &str,
+        profiles: Vec<Profile>,
+    ) -> Result<Self, Error> {
+        let snapshot = local.snapshot(&profiles)?;
+        let mut changes = Vec::new();
+        for p in profiles {
+            let action = snapshot.action(company, &p, local.occupied(&p)?);
+            changes.push(Change { profile: p, action });
+        }
+        Ok(Self {
+            local: local.clone(),
+            fingerprint: snapshot.fingerprint,
+            original: snapshot.original,
+            changes,
+        })
+    }
+    pub(crate) fn commit(
+        &self,
+        company: &str,
+        mut check: impl FnMut() -> Result<(), Error>,
+    ) -> Result<Report, Error> {
+        let local = &self.local;
         let profiles: Vec<_> = self
             .changes
             .iter()
@@ -159,12 +187,12 @@ impl Review {
         };
         for change in &self.changes {
             let mut apply_one = || {
-                self.check(c, actor, &mut refresh)?;
+                check()?;
                 let mut current = local.snapshot(&profiles)?;
                 let p = &change.profile;
                 if current.original != expected
                     || current.fingerprint != self.fingerprint
-                    || current.action(&self.source.company, p, local.occupied(p)?) != change.action
+                    || current.action(company, p, local.occupied(p)?) != change.action
                 {
                     return Err(Error::ReviewChanged);
                 }
@@ -172,7 +200,7 @@ impl Review {
                     Action::Unchanged => Ok(Outcome::Unchanged),
                     Action::Conflict => Ok(Outcome::Conflict),
                     Action::Add | Action::Update => {
-                        current.registry.install(&self.source.company, p);
+                        current.registry.install(company, p);
                         expected = Some(local.write(&current.registry, expected)?);
                         Ok(Outcome::CredentialPending)
                     }
@@ -190,7 +218,6 @@ impl Review {
                 }
             }
         }
-        self.result = Some((request_id.to_owned(), report.clone()));
         Ok(report)
     }
 }
