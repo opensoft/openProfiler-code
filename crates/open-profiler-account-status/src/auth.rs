@@ -36,6 +36,7 @@ pub enum AuthError {
 
 #[derive(Deserialize)]
 struct Claims {
+    aud: serde_json::Value,
     sub: String,
     azp: Option<String>,
     client_id: Option<String>,
@@ -62,7 +63,15 @@ impl Auth {
     pub async fn connect(config: IdentityConfig, fixture: bool) -> Result<Self, &'static str> {
         let issuer = endpoint(&config.issuer, fixture)?;
         let jwks = endpoint(&config.jwks_url, fixture)?;
-        if issuer.origin() != jwks.origin()
+        // In local fixtures only, serve the signing keys on the same loopback
+        // socket over HTTP while testing the production HTTPS issuer policy.
+        let local_keys = fixture
+            && issuer.host_str() == Some("127.0.0.1")
+            && issuer.host_str() == jwks.host_str()
+            && issuer.port_or_known_default() == jwks.port_or_known_default()
+            && issuer.scheme() == "https"
+            && jwks.scheme() == "http";
+        if (issuer.origin() != jwks.origin() && !local_keys)
             || config.audience.is_empty()
             || !config.publishers.iter().all(|(company, entries)| {
                 model::key(company) && entries.iter().all(Principal::valid)
@@ -127,6 +136,21 @@ impl Auth {
     }
 
     pub async fn authenticate(&self, token: &str) -> Result<Principal, AuthError> {
+        self.authenticate_for(token, None).await
+    }
+
+    pub(crate) fn issuer(&self) -> &str {
+        &self.config.issuer
+    }
+    pub(crate) fn audience(&self) -> &str {
+        &self.config.audience
+    }
+
+    pub(crate) async fn authenticate_for(
+        &self,
+        token: &str,
+        catalog_audience: Option<&str>,
+    ) -> Result<Principal, AuthError> {
         if token.len() > 16 * 1024 {
             return Err(AuthError::Invalid);
         }
@@ -148,13 +172,23 @@ impl Auth {
         let key = DecodingKey::from_jwk(jwk).map_err(|_| AuthError::Invalid)?;
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[&self.config.issuer]);
-        validation.set_audience(&[&self.config.audience]);
+        validation.set_audience(&[catalog_audience.unwrap_or(&self.config.audience)]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         validation.validate_nbf = true;
         validation.leeway = 0;
         let claims = decode::<Claims>(token, &key, &validation)
             .map_err(|_| AuthError::Invalid)?
             .claims;
+        if let Some(audience) = catalog_audience {
+            let single = match &claims.aud {
+                serde_json::Value::String(s) => s == audience,
+                serde_json::Value::Array(v) => v.len() == 1 && v[0] == audience,
+                _ => false,
+            };
+            if !single {
+                return Err(AuthError::Invalid);
+            }
+        }
         if let (Some(azp), Some(client_id)) = (&claims.azp, &claims.client_id) {
             if azp != client_id {
                 return Err(AuthError::Invalid);
