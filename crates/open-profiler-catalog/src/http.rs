@@ -162,8 +162,12 @@ impl Scope {
         }
         let ids: Vec<_> = self.grants.profile_ids.iter().collect();
         let mut profiles = Vec::new();
-        for pair in positions.chunks_exact(2) {
-            let idx = u16::from_be_bytes([pair[0], pair[1]]) as usize;
+        let (pairs, trailing) = positions.as_chunks::<2>();
+        if !trailing.is_empty() {
+            return Err(Error::ReviewChanged);
+        }
+        for &pair in pairs {
+            let idx = u16::from_be_bytes(pair) as usize;
             let id = *ids.get(idx).ok_or(Error::ReviewChanged)?;
             profiles.push(&self.catalog.profiles[id]);
         }
