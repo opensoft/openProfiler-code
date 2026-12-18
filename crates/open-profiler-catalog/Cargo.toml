@@ -13,3 +13,8 @@ thiserror.workspace = true
 sha2 = "0.10"
 hmac = "0.12"
 hex = "0.4"
+
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }

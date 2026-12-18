@@ -5,7 +5,7 @@ use sha2::Sha256;
 type Signature = Hmac<Sha256>;
 
 impl Catalog {
-    fn authorize(
+    pub(crate) fn authorize(
         &self,
         who: &Principal,
         refresh: impl FnOnce() -> Result<Grants, Error>,

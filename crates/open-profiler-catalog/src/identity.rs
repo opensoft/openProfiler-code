@@ -13,7 +13,7 @@ pub(crate) fn key(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-fn component(value: &str) -> bool {
+pub(crate) fn component(value: &str) -> bool {
     if !key(value) || !value.as_bytes()[0].is_ascii_alphanumeric() || value.ends_with('.') {
         return false;
     }
@@ -73,6 +73,14 @@ pub(crate) fn validate(profiles: &[Profile]) -> Result<(), Error> {
                 .is_some_and(|previous| previous != account)
         {
             return Err(Error::InvalidCatalog);
+        }
+    }
+    // A parent directory is itself a profile home, never another profile's container.
+    for (provider, path) in &destinations {
+        for (end, _) in path.match_indices('/') {
+            if destinations.contains(&(provider, path[..end].to_owned())) {
+                return Err(Error::InvalidCatalog);
+            }
         }
     }
     Ok(())

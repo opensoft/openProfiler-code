@@ -10,6 +10,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
+    #[error("review cancelled")]
+    Cancelled,
+    #[error("review changed or expired")]
+    ReviewChanged,
+    #[error("unsafe or unreadable local metadata")]
+    Local,
+    #[error("conflicting or expired grant projection")]
+    Projection,
+
     #[error("catalog unavailable")]
     Unavailable,
     #[error("invalid catalog")]
@@ -23,6 +32,7 @@ pub enum Error {
 }
 
 /// Trusted configuration. Broker and repository are references, never credentials.
+#[derive(Clone, Eq, PartialEq)]
 pub struct Source {
     pub company: String,
     pub repository: String,
@@ -41,6 +51,7 @@ pub struct Principal {
 }
 
 /// One current server-side decision, limited to profile visibility.
+#[derive(Clone)]
 pub struct Grants {
     pub company: String,
     pub principal: Principal,
@@ -52,7 +63,7 @@ pub struct Grants {
     pub profile_ids: BTreeSet<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub profile_id: String,
@@ -102,3 +113,14 @@ pub struct Catalog {
     profiles: BTreeMap<String, Profile>,
     cursor_key: [u8; 32],
 }
+
+mod manifest;
+pub use manifest::{Action, LocalStore};
+mod review;
+pub use review::*;
+
+mod projection;
+pub use projection::*;
+
+mod reconcile;
+pub use reconcile::{Disposition, ProtectedView};
