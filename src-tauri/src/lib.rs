@@ -23,6 +23,8 @@ use std::path::PathBuf;
 
 #[cfg(windows)]
 mod windows_desktop;
+#[cfg(windows)]
+mod windows_webview;
 
 #[tauri::command]
 async fn activate_profile(
@@ -305,8 +307,13 @@ fn desktop_activation_outcome(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    let runtime = windows_webview::prepare();
     tauri::Builder::default()
-        .setup(|app| {
+        .setup(move |app| {
+            // Tauri builds the configured window before invoking setup.
+            #[cfg(windows)]
+            drop(runtime);
             let local_data = app.path().app_local_data_dir()?;
             app.manage(CompanyState::from_env(&local_data));
             Ok(())
