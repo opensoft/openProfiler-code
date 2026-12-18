@@ -36,6 +36,8 @@ jobs:
           components: clippy,rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
+      - run: cargo test --locked -p opensoft-open-profiler-vault
+      - run: cargo clippy --locked -p opensoft-open-profiler-vault --all-targets -- -D warnings
       - run: cargo test --locked -p opensoft-open-profiler-catalog
       - run: cargo clippy --locked -p opensoft-open-profiler-catalog --all-targets -- -D warnings
       - run: cargo test -p opensoft-open-profiler-core
@@ -111,6 +113,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p opensoft-open-profiler-vault
+      - run: cargo clippy --locked -p opensoft-open-profiler-vault --all-targets -- -D warnings
       - run: cargo test --locked -p opensoft-open-profiler-catalog
       - run: cargo test -p opensoft-open-profiler-core
       - run: cargo clippy -p opensoft-open-profiler-core --all-targets -- -D warnings
