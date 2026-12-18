@@ -83,11 +83,13 @@ jobs:
           ROOT_PASSWORD=$(openssl rand -hex 24)
           echo "::add-mask::$DB_PASSWORD"
           echo "::add-mask::$ROOT_PASSWORD"
-          printf 'OPENPROFILER_TEST_DB_URL=%s://op:%s@127.0.0.1:33456/profile\n' "$PROTOCOL" "$DB_PASSWORD" >> "$GITHUB_ENV"
-          docker run --rm -d --name profile-db -p "127.0.0.1:33456:$PORT" \
+          docker run --rm -d --name profile-db -p "127.0.0.1::$PORT" \
             -e POSTGRES_USER=op -e POSTGRES_PASSWORD="$DB_PASSWORD" -e POSTGRES_DB=profile \
             -e MARIADB_ROOT_PASSWORD="$ROOT_PASSWORD" -e MARIADB_USER=op -e MARIADB_PASSWORD="$DB_PASSWORD" -e MARIADB_DATABASE=profile \
             -e MYSQL_ROOT_PASSWORD="$ROOT_PASSWORD" -e MYSQL_USER=op -e MYSQL_PASSWORD="$DB_PASSWORD" -e MYSQL_DATABASE=profile "$IMAGE"
+          MAPPING=$(docker port profile-db "$PORT/tcp")
+          [[ "$MAPPING" =~ ^127[.]0[.]0[.]1:([0-9]+)$ ]] || exit 1
+          printf 'OPENPROFILER_TEST_DB_URL=%s://op:%s@127.0.0.1:%s/profile\n' "$PROTOCOL" "$DB_PASSWORD" "${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
           for attempt in {1..45}; do
             case "$ENGINE" in
               postgres) docker exec profile-db pg_isready -h 127.0.0.1 -U op -d profile && exit 0 ;;
