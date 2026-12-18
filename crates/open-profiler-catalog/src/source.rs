@@ -12,7 +12,7 @@ struct Document {
 }
 
 impl Source {
-    fn valid(&self) -> bool {
+    pub fn valid(&self) -> bool {
         let Some((owner, repo)) = self.repository.split_once('/') else {
             return false;
         };

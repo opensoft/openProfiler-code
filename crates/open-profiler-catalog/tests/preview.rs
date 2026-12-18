@@ -111,3 +111,35 @@ fn changing_trusted_source_even_with_identical_content_requires_review() {
     );
     assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn transport_review_has_a_hard_deadline_and_is_company_bound() {
+    use opensoft_open_profiler_catalog::http::{Apply, Preview, Scope};
+    let at = |company: &str, now| {
+        let mut g = grant(company);
+        g.expires_at = 10_000;
+        Scope::new(catalog(company), &actor(), g, now, |_, _| true).unwrap()
+    };
+    let red = at("red", 100);
+    let preview = red
+        .preview(
+            Preview {
+                profile_ids: vec!["alpha".into()],
+                revision: None,
+            },
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".into(),
+        )
+        .unwrap();
+    assert_eq!(preview.expires_at, 400);
+    let apply = || Apply {
+        review_ref: preview.review_ref.clone().unwrap(),
+        request_id: preview.request_id.clone(),
+    };
+    assert!(at("red", 399).apply(apply()).is_ok());
+    for (company, now) in [("red", 400), ("red", 99), ("blue", 102)] {
+        assert!(matches!(
+            at(company, now).apply(apply()),
+            Err(Error::ReviewChanged)
+        ));
+    }
+}

@@ -103,7 +103,7 @@ async fn ready(State(app): State<App>) -> Result<StatusCode, Error> {
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn principal(app: &App, headers: &HeaderMap) -> Result<Principal, Error> {
+fn bearer(headers: &HeaderMap) -> Result<&str, Error> {
     let mut auth = headers.get_all(header::AUTHORIZATION).iter();
     let value = auth
         .next()
@@ -113,8 +113,12 @@ async fn principal(app: &App, headers: &HeaderMap) -> Result<Principal, Error> {
     if auth.next().is_some() {
         return Err(Error::Unauthorized);
     }
+    Ok(value)
+}
+
+async fn principal(app: &App, headers: &HeaderMap) -> Result<Principal, Error> {
     app.auth
-        .authenticate(value)
+        .authenticate(bearer(headers)?)
         .await
         .map_err(|error| match error {
             AuthError::Invalid => Error::Unauthorized,
@@ -240,3 +244,6 @@ async fn publish(
     app.store.publish(&company, projection).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+mod catalog_api;
+pub use catalog_api::{catalog_router, CatalogAuthority};

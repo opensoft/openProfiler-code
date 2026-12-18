@@ -55,3 +55,77 @@ declared root. For Codex include the verified `codex_account_id` in each
 binding. The native backend uses in-memory access tokens and asks users to sign
 in again when the session expires. The company view remains usable even when
 a particular workstation has no local login for a listed account.
+
+## Company profiles for openBenches
+
+The service mounts the three profile routes only when `STATUS_CATALOG_FILE` points to a settings file. The existing account endpoints keep their own audience. Use a dedicated user access token for the catalog with the configured issuer, subject, client ID and only the catalog audience. A publisher or factory identity cannot use these endpoints.
+
+### Client flow
+
+Send a single `Authorization: Bearer <access-token>` header over HTTPS. Use `Content-Type: application/json` for both POST requests. All responses use `Cache-Control: no-store`. Clear the previous company view on identity changes or failed refreshes.
+
+1. Call `GET /v1/companies/{company}/profiles?provider=claude&limit=50`. The optional provider is `claude` or `codex`. The limit defaults to 50 and ranges from 1 to 100. The response contains `company`, `revision`, `profiles` and `next_cursor`. Pass the opaque cursor as `cursor` with the same filter until it is null.
+2. Call `POST /v1/companies/{company}/profiles/preview` with 1–100 distinct profile IDs. Include the list revision so a concurrent catalog edit forces a refresh.
+
+```json
+{ "profile_ids": ["engineering"], "revision": "<list revision>" }
+```
+
+The response contains the selected metadata, company, revision, a server-generated `request_id`, an opaque `review_ref` and `expires_at` in Unix seconds. Review expires after at most five minutes or when either grant source expires, whichever comes first. Compare metadata with local destinations and show conflicts before confirmation. Discard the reference on cancellation.
+
+3. After confirmation call `POST /v1/companies/{company}/profiles/apply` with the two exact values from preview.
+
+```json
+{ "review_ref": "<preview reference>", "request_id": "<preview request ID>" }
+```
+
+Apply rechecks authorization and returns only the reviewed metadata with company, revision, expiry and request ID. Retry a lost response with the same pair. Recheck local files and the reviewed selection before atomic per-profile writes. Keep existing personal profiles and credentials untouched. New managed entries remain credential pending. Neither preview nor apply authorizes a launch, returns a credential, or changes shared status.
+
+Treat 400 as invalid input or a stale cursor, 401 as requiring a valid user token and 403 as requiring the correct company link or permissions. A hidden ID and a missing ID both return 404. On 409 discard the review and start again. On 503 stop managed import until authority recovers. An authorized empty list is a successful 200. Errors include a safe `code` and `correlation_ref`.
+
+### Service configuration
+
+Mount private inputs read-only. The service loads settings and the key at startup. This example shows the settings file for one company.
+
+```json
+{
+  "audience": "openprofiler-catalog",
+  "key_file": "/run/secrets/catalog-signing-key",
+  "companies": [
+    {
+      "company": "example",
+      "repository": "example/private-profiles",
+      "broker_ref": "example-broker",
+      "required_team": 72,
+      "catalog_file": "/run/catalog/example/catalog.json",
+      "policy_file": "/run/catalog/example/policy.json"
+    }
+  ]
+}
+```
+
+Use a dedicated random 32-byte binary key shared by replicas. Changing it invalidates outstanding reviews and cursors. The issuer comes from `STATUS_IDENTITY_FILE`. Omit `required_team` when no GitHub team check is required.
+
+A trusted publisher supplies the version 1 private catalog and an independent policy snapshot. Both are reread on each request. The catalog contains `version`, `company` and `profiles`. Each profile contains `profile_id`, `provider`, `account_ref`, `name`, `aliases`, `display_name`, `expected_identity`, `destination` and `binding_ref`. Keep credential values out of both files. Use the following policy structure with publisher-generated values.
+
+```json
+{
+  "issuer": "https://identity.example.invalid/realms/example",
+  "company": "example",
+  "repository": "example/private-profiles",
+  "catalog_sha256": "<lowercase SHA-256 of the exact catalog bytes>",
+  "generation": 11,
+  "expires_at": 0,
+  "links": [
+    {
+      "subject": "example-subject",
+      "client_id": "openbenches",
+      "github_id": 314,
+      "teams": [72],
+      "profile_ids": ["engineering"]
+    }
+  ]
+}
+```
+
+Replace the expired placeholder with a future Unix timestamp within 24 hours. Publish exactly one verified numeric GitHub link per subject and client. Refresh the policy alongside each complete account projection, including renewals. Match the writer's generation and catalog digest. A mismatch stops reads until the snapshots agree. Visibility requires both the profile assignment and a human account grant for the same provider and account reference. An account can be visible while paused.

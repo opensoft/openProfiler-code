@@ -291,6 +291,29 @@ impl Store {
         Ok(Some((current.generation, expires_at)))
     }
 
+    pub(crate) async fn catalog_projection(
+        &self,
+        company: &str,
+        actor: &Principal,
+    ) -> Result<Projection, Fault> {
+        let mut connection = self.pool.acquire().await?;
+        self.check_writer(&mut connection).await?;
+        let row = sqlx::query(&self.sql(
+            "SELECT generation,expires_at,snapshot FROM company_projection WHERE company_id=?",
+        ))
+        .bind(company)
+        .fetch_optional(&mut *connection)
+        .await?;
+        let scope = authorized(row.as_ref(), actor)?;
+        let row = row.ok_or(Fault::Scope)?;
+        if scope.generation != row.try_get::<i64, _>("generation")?
+            || scope.expires_at != row.try_get::<i64, _>("expires_at")?
+        {
+            return Err(Fault::Unavailable);
+        }
+        Ok(scope)
+    }
+
     pub async fn list(
         &self,
         company: &str,
