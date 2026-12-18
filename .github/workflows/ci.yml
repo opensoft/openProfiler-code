@@ -110,6 +110,7 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p opensoft-open-profiler-catalog
       - run: cargo test -p opensoft-open-profiler-core
       - run: cargo clippy -p opensoft-open-profiler-core --all-targets -- -D warnings
       - run: cargo test -p opensoft-open-profiler-broker

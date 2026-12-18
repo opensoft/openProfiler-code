@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 axum = "0.8"
 jsonwebtoken = "9.3"
+opensoft-open-profiler-catalog = { path = "../open-profiler-catalog" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde.workspace = true
 serde_json.workspace = true

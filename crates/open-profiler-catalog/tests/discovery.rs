@@ -71,6 +71,7 @@ fn invalid_profile_fields_and_ambiguous_mappings_are_rejected() {
         ("destination", "managed/aux.txt"),
         ("destination", r"C:\folder"),
         ("destination", "MANAGED/ALPHA"),
+        ("destination", "managed/alpha/sub"),
         ("destination", "managed//profile"),
     ] {
         let mut d = document("red");

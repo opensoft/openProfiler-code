@@ -420,5 +420,110 @@ async fn account_status_contract_on_real_database() {
         .0,
         StatusCode::SERVICE_UNAVAILABLE
     );
+    // Reconciliation preserves the paused revision and the independent Medx
+    // assignment. A later reactivation cannot reinstate a removed catalog grant.
+    let human = token("empty");
+    let turn = || json!({"operation_id":Uuid::new_v4(),"operation_kind":"turn"});
+    let linked = composed(&company, 4, true);
+    assert_eq!(
+        send(&app, "PUT", &publish, &publisher, linked.clone())
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(&fresh, "POST", &admission, &human, turn()).await.1["decision"],
+        "paused"
+    );
+    assert_eq!(
+        send(
+            &app,
+            "PUT",
+            &publish,
+            &publisher,
+            composed(&company, 5, false)
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(&app, "PUT", &publish, &publisher, linked).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        send(&fresh, "POST", &admission, &human, turn()).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&app, "PUT", &write, &operator, patch("active", json!("4")))
+            .await
+            .1["account"]["revision"],
+        "5"
+    );
+    assert_eq!(
+        send(&fresh, "POST", &admission, &human, turn()).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&fresh, "POST", &admission, &token("factory1"), turn())
+            .await
+            .1["decision"],
+        "allow"
+    );
     jwks_server.abort();
+}
+
+// Exercise the 003 composer through the same 002 endpoint the publisher uses.
+fn composed(company: &str, generation: i64, linked: bool) -> Value {
+    use opensoft_open_profiler_account_status::catalog::IndependentGrants;
+    use opensoft_open_profiler_catalog::{
+        Assignment, Catalog, Grants, Principal, Publication, Source,
+    };
+    use sha2::{Digest, Sha256};
+    let now = model::now();
+    let issuer = "https://issuer.example.invalid".to_owned();
+    let source = Source {
+        company: company.into(),
+        issuer: issuer.clone(),
+        required_team: None,
+        broker_ref: "broker".into(),
+        repository: "team/catalog".into(),
+    };
+    let bytes=serde_json::to_vec(&json!({"version":1,"company":company,"profiles":[
+ {"profile_id":"p","provider":"claude","account_ref":"A","name":"p","aliases":["primary"],"display_name":"Shared","expected_identity":"one","destination":"managed/p","binding_ref":"binding"}]})).unwrap();
+    let digest = Sha256::digest(&bytes).into();
+    let catalog = Catalog::read(source, [13; 32], |_| Ok(bytes)).unwrap();
+    let mut publication = Publication {
+        company: company.into(),
+        generation,
+        expires_at: now + 600,
+        assignments: vec![],
+    };
+    if linked {
+        let visibility = Grants {
+            company: company.into(),
+            principal: Principal {
+                issuer,
+                subject: "empty".into(),
+                client_id: "fixture-client".into(),
+                github_id: 22,
+            },
+            catalog_digest: digest,
+            generation: generation as u64,
+            expires_at: now + 300,
+            teams: Default::default(),
+            profile_ids: ["p".into()].into(),
+        };
+        publication.assignments.push(Assignment {
+            visibility,
+            use_profiles: ["p".into()].into(),
+        });
+    }
+    let scoped = catalog.project(generation - 1, publication, now).unwrap();
+    let base = IndependentGrants {
+        company: company.into(),
+        approved: serde_json::from_value(projection(generation, true)).unwrap(),
+    };
+    serde_json::to_value(base.compose(&scoped, now).unwrap()).unwrap()
 }
