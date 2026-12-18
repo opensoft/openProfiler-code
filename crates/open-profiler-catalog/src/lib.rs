@@ -125,3 +125,6 @@ pub use projection::*;
 
 mod reconcile;
 pub use reconcile::{Disposition, ProtectedView};
+
+mod hosted;
+pub use hosted::{HostedReview, HostedSelection};
