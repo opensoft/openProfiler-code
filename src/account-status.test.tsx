@@ -29,6 +29,7 @@ function inventory(status: "active" | "paused"): CompanyView {
         company_id: "fixture-company",
         account_ref: "account-a",
         display_name: "Fixture account",
+        can_manage: true,
         provider: "claude",
         revision: status === "active" ? "1" : "2",
         status,
@@ -52,6 +53,75 @@ afterEach(async () => {
 });
 
 describe("company accounts", () => {
+  it.each(["active", "paused", "unknown"] as const)(
+    "shows a %s account without edit controls unless explicitly granted",
+    async (status) => {
+      const view = inventory("active");
+      const reader = { ...view.accounts[0], status, can_manage: false };
+      if (status === "unknown") reader.revision = null;
+      const legacy = {
+        ...reader,
+        account_ref: "older-service",
+        can_manage: undefined,
+      };
+      native.mockResolvedValue({ ...view, accounts: [reader, legacy] });
+      await act(async () =>
+        root.render(<CompanyAccounts profiles={[]} desktopActivePaths={[]} />),
+      );
+      expect(container.querySelectorAll("li")).toHaveLength(2);
+      expect(container.querySelector("li button")).toBeNull();
+      expect(container.textContent).toContain("Read only");
+      expect(button("Refresh status").disabled).toBe(false);
+    },
+  );
+
+  it("keeps management specific to the current account and clears a revoked retry", async () => {
+    const view = inventory("active");
+    const reader = {
+      ...view.accounts[0],
+      account_ref: "other",
+      can_manage: false,
+    };
+    view.accounts.push(reader);
+    const revoked = {
+      ...view,
+      accounts: view.accounts.map((a) => ({
+        ...a,
+        can_manage: a.account_ref === "other",
+      })),
+    };
+    native
+      .mockResolvedValueOnce(view)
+      .mockRejectedValueOnce(
+        "The save result is unavailable. Retry the same change to check it",
+      )
+      .mockResolvedValueOnce(revoked);
+    await act(async () =>
+      root.render(<CompanyAccounts profiles={[]} desktopActivePaths={[]} />),
+    );
+    expect(container.querySelectorAll("li button")).toHaveLength(1);
+    await act(async () => button("Pause").click());
+    expect(container.querySelector("li:first-child button")).toBeNull();
+    expect(container.textContent).not.toContain("Retry save");
+    expect(container.textContent).not.toContain("Retry the same change");
+    expect(button("Pause").disabled).toBe(false);
+    expect(
+      native.mock.calls.filter(([name]) => name === "company_set_status"),
+    ).toHaveLength(1);
+  });
+
+  it("lets managers initialize an unknown account", async () => {
+    const view = inventory("paused");
+    view.accounts[0].status = "unknown";
+    view.accounts[0].revision = null;
+    native.mockResolvedValue(view);
+    await act(async () =>
+      root.render(<CompanyAccounts profiles={[]} desktopActivePaths={[]} />),
+    );
+    expect(button("Set active").disabled).toBe(false);
+    expect(button("Pause").disabled).toBe(false);
+  });
+
   it("can reopen or cancel a pending sign-in and ignores its late error", async () => {
     const signedOut = {
       ...inventory("active"),
@@ -88,6 +158,22 @@ describe("company accounts", () => {
     await act(async () => rejectSignIn("The first browser tab timed out"));
     expect(button("Sign in to company").disabled).toBe(false);
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("removes retry instructions if the refresh after an uncertain save expires", async () => {
+    native
+      .mockResolvedValueOnce(inventory("active"))
+      .mockRejectedValueOnce(
+        "The save result is unavailable. Retry the same change to check it",
+      )
+      .mockRejectedValueOnce("Company session expired");
+    await act(async () =>
+      root.render(<CompanyAccounts profiles={[]} desktopActivePaths={[]} />),
+    );
+    await act(async () => button("Pause").click());
+    expect(container.textContent).toContain("Company session expired");
+    expect(container.textContent).not.toContain("Retry");
+    expect(button("Sign in to company").disabled).toBe(false);
   });
 
   it.each(["transport error", "malformed acknowledgement"])(

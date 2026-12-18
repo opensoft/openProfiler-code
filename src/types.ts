@@ -52,6 +52,7 @@ export interface CompanyAccount {
   status: "active" | "paused" | "unknown";
   revision: string | null;
   display_name: string | null;
+  can_manage: boolean;
 }
 export interface CompanyView {
   company_id: string | null;

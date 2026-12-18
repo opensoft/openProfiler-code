@@ -82,6 +82,12 @@ pub struct Grant {
     pub workload: Option<WorkloadScope>,
 }
 
+impl Grant {
+    pub fn can_manage(&self) -> bool {
+        self.manage && self.workload.is_none()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Projection {

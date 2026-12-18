@@ -14,6 +14,20 @@ const uncertainSave =
 type EditOutcome =
   "updated" | "unchanged" | "stale_revision" | "request_id_conflict";
 
+function canRetry(view: CompanyView, edit: CompanyAccountEdit) {
+  return (
+    view.signed_in &&
+    view.company_id === edit.company_id &&
+    view.accounts.some(
+      (account) =>
+        account.company_id === edit.company_id &&
+        account.provider === edit.provider &&
+        account.account_ref === edit.account_ref &&
+        account.can_manage === true,
+    )
+  );
+}
+
 export function CompanyAccounts({
   profiles,
   desktopActivePaths,
@@ -39,6 +53,8 @@ export function CompanyAccounts({
       if (current !== request.current) return;
       setView(data);
       setChecked(data.signed_in ? new Date() : null);
+      setPending((edit) => (edit && canRetry(data, edit) ? edit : null));
+      return data;
     } catch (reason) {
       if (current !== request.current) return;
       const message = String(reason);
@@ -55,6 +71,10 @@ export function CompanyAccounts({
       );
       setChecked(null);
       setError(message);
+      if (message.includes("Company session expired")) {
+        setPending(null);
+        return null;
+      }
     }
   }, []);
 
@@ -156,15 +176,22 @@ export function CompanyAccounts({
           throw uncertainSave;
       }
       setPending(null);
-      await refresh();
-      if (message) setError(message);
+      const latest = await refresh();
+      if (latest && message) setError(message);
     } catch (reason) {
       const message = String(reason);
       setPending(
         message.startsWith("The save result is unavailable.") ? edit : null,
       );
-      await refresh();
-      setError(message);
+      const latest = await refresh();
+      if (latest === null) return;
+      setError(
+        latest &&
+          !canRetry(latest, edit) &&
+          message.startsWith("The save result is unavailable.")
+          ? "The save result is unavailable. You can no longer edit this account."
+          : message,
+      );
     } finally {
       setBusy(false);
     }
@@ -174,6 +201,7 @@ export function CompanyAccounts({
     account: CompanyAccount,
     desired_status: "active" | "paused",
   ) {
+    if (account.can_manage !== true) return;
     void save({
       company_id: account.company_id,
       provider: account.provider,
@@ -320,30 +348,34 @@ export function CompanyAccounts({
                     {selected ? " · Selected on this device" : ""}
                   </span>
                 </div>
-                <div className="company-accounts__actions">
-                  {account.status !== "active" ? (
-                    <button
-                      className="button"
-                      type="button"
-                      disabled={busy || !!pending}
-                      onClick={() => change(account, "active")}
-                    >
-                      {account.status === "unknown"
-                        ? "Set active"
-                        : "Reactivate"}
-                    </button>
-                  ) : null}
-                  {account.status !== "paused" ? (
-                    <button
-                      className="button"
-                      type="button"
-                      disabled={busy || !!pending}
-                      onClick={() => change(account, "paused")}
-                    >
-                      Pause
-                    </button>
-                  ) : null}
-                </div>
+                {account.can_manage === true ? (
+                  <div className="company-accounts__actions">
+                    {account.status !== "active" ? (
+                      <button
+                        className="button"
+                        type="button"
+                        disabled={busy || !!pending}
+                        onClick={() => change(account, "active")}
+                      >
+                        {account.status === "unknown"
+                          ? "Set active"
+                          : "Reactivate"}
+                      </button>
+                    ) : null}
+                    {account.status !== "paused" ? (
+                      <button
+                        className="button"
+                        type="button"
+                        disabled={busy || !!pending}
+                        onClick={() => change(account, "paused")}
+                      >
+                        Pause
+                      </button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <span>Read only</span>
+                )}
               </li>
             );
           })}
