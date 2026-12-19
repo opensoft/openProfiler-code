@@ -27,4 +27,8 @@ cargo run --locked -p opensoft-open-profiler-catalog --bin verify-catalog-eviden
 
 <!-- verified catalog decision -->
 
-Pending live qualification.
+Qualified for two independent companies at Unix time 1797690260.
+
+- Revision `579301327a219e8f071950ce8a8e4f4e3f108fad`
+- Compatibility reference `f6990bf01c57a6cb08a26e5c6a92e2328d53b636264050bba3690747f6797753`
+- Decision reference `9596334725b04976256765440a36f8ad0a828b6aa34e4cb5b855a35efff4a66c`
