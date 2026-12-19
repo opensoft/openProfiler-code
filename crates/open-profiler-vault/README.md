@@ -18,17 +18,17 @@ writer with the reviewed replacement to load changes. Use a separate broker
 audience with the existing issuer. Keep both the issuer and gateway on HTTPS.
 Run a single active writer and keep administrative database access separate.
 
-| Server setting | Meaning |
-| --- | --- |
-| `company`, `binding`, `aliases` | The canonical 003 binding and its accepted names. Every name shares the same journal. |
-| `account` | Exact `provider` and `account_ref` from the approved profile and its 002 registration. |
-| `audience`, `expires_at` | A dedicated single token audience and UTC policy deadline in epoch seconds. |
-| `mode`, `operations` | Only `gateway_api_key` and a nonempty subset of `turn` and `job`. |
-| `tenant`, `client`, `vault` | Approved workload tenant and client UUIDs and the company vault name. The webhook supplies the projected token file. |
-| `target` | Protected `secret_name` and initial immutable `version`. Deployment never advances that seed. |
-| `sources` | Map of approved source IDs to separately pinned secret names and versions from verified onboarding. |
-| `grants` | Entries contain `actor` with `subject` and `client_id` plus an explicit `permissions` list. No inherited status-manager rights. |
-| `gateway_url` | Dedicated HTTPS execution URL on the trusted server. Redirects, automatic retries and proxy discovery are disabled. |
+| Server setting                  | Meaning                                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `company`, `binding`, `aliases` | The canonical 003 binding and its accepted names. Every name shares the same journal.                                           |
+| `account`                       | Exact `provider` and `account_ref` from the approved profile and its 002 registration.                                          |
+| `audience`, `expires_at`        | A dedicated single token audience and UTC policy deadline in epoch seconds.                                                     |
+| `mode`, `operations`            | Only `gateway_api_key` and a nonempty subset of `turn` and `job`.                                                               |
+| `tenant`, `client`, `vault`     | Approved workload tenant and client UUIDs and the company vault name. The webhook supplies the projected token file.            |
+| `target`                        | Protected `secret_name` and initial immutable `version`. Deployment never advances that seed.                                   |
+| `sources`                       | Map of approved source IDs to separately pinned secret names and versions from verified onboarding.                             |
+| `grants`                        | Entries contain `actor` with `subject` and `client_id` plus an explicit `permissions` list. No inherited status-manager rights. |
+| `gateway_url`                   | Dedicated HTTPS execution URL on the trusted server. Redirects, automatic retries and proxy discovery are disabled.             |
 
 Use [workload identity](https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview)
 with only the required [read](https://learn.microsoft.com/en-us/rest/api/keyvault/secrets/get-secret/get-secret?view=rest-keyvault-secrets-2025-07-01),
@@ -48,13 +48,13 @@ Send authenticated JSON POST requests to
 UUID `operation_id`. A mismatched company, subject, client or permission is
 denied. Responses contain a correlation reference, never a provider credential.
 
-| Action | Permission | Additional input and result |
-| --- | --- | --- |
-| `view` | view | Current generation only. |
-| `use` | use | `expected_account` and `operation_kind`. Requires fresh 002 use rights and active status before and after the read. Executes once and returns `executed`. |
-| `publish` | publish | `source_ref` and `expected_generation`. Returns committed generation. |
-| `reconcile` | maintain | Original publish operation ID. Returns the recovered generation only after unique version resolution. |
-| `audit` | maintain | Up to 100 recent redacted events for this binding. |
+| Action      | Permission | Additional input and result                                                                                                                               |
+| ----------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `view`      | view       | Current generation only.                                                                                                                                  |
+| `use`       | use        | `expected_account` and `operation_kind`. Requires fresh 002 use rights and active status before and after the read. Executes once and returns `executed`. |
+| `publish`   | publish    | `source_ref` and `expected_generation`. Returns committed generation.                                                                                     |
+| `reconcile` | maintain   | Original publish operation ID. Returns the recovered generation only after unique version resolution.                                                     |
+| `audit`     | maintain   | Up to 100 recent redacted events for this binding.                                                                                                        |
 
 The installed gateway receives the API key as a bearer header and the fixed
 company, binding, provider, account, operation ID and kind as JSON. It must

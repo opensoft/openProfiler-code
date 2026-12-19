@@ -15,7 +15,8 @@ fn setting(k: &str) -> Result<String, Error> {
 }
 async fn connect() -> Result<AnyPool, Error> {
     let text = Zeroizing::new(
-        std::fs::read_to_string(setting("OPENPROFILER_TEST_DB_FILE")?)
+        tokio::fs::read_to_string(setting("OPENPROFILER_TEST_DB_FILE")?)
+            .await
             .map_err(|_| Error::Invalid)?,
     );
     let url = reqwest::Url::parse(text.trim()).map_err(|_| Error::Invalid)?;

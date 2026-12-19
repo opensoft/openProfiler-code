@@ -100,7 +100,9 @@ async fn azure_protocol_and_restart_on_sql() {
     let source = make("source", &"1".repeat(32));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("synthetic");
-    std::fs::write(&path, "synthetic.projection.test").unwrap();
+    tokio::fs::write(&path, "synthetic.projection.test")
+        .await
+        .unwrap();
     let mut vault = AzureVault::configured(
         &company,
         "qa",

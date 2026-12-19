@@ -62,7 +62,9 @@ async fn hosted_grants_and_real_status_gate() {
  "sources":{"reviewed":{"secret_name":"source","version":"c".repeat(32)}},
  "grants":[{"actor":principal("desktop2"),"permissions":["view"]},{"actor":principal("hermes"),"permissions":["use"]},
  {"actor":principal("publisher"),"permissions":["publish"]},{"actor":principal("maintainer"),"permissions":["maintain"]}]});
-    std::fs::write(&file, serde_json::to_vec(&config).unwrap()).unwrap();
+    tokio::fs::write(&file, serde_json::to_vec(&config).unwrap())
+        .await
+        .unwrap();
     let app = http::router(store.clone(), auth.clone()).merge(
         http::broker::configured(
             store.clone(),
@@ -281,7 +283,7 @@ async fn hosted_grants_and_real_status_gate() {
     for private in [CANARY, "hermes", "maintainer", "example-vault", "desktop2"] {
         assert!(!events.to_string().contains(private))
     }
-    std::fs::write(&file, b"{}").unwrap();
+    tokio::fs::write(&file, b"{}").await.unwrap();
     assert_eq!(
         send(
             &app,

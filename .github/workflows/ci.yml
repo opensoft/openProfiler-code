@@ -103,7 +103,7 @@ jobs:
       - run: cargo test --locked -p opensoft-open-profiler-vault --test database_matrix -- --ignored
         env:
           OPENPROFILER_TEST_EMPTY_VAULT: "1"
-      - run: cargo test --locked -p opensoft-open-profiler-vault --lib azure::contract:: -- --ignored
+      - run: cargo test --locked -p opensoft-open-profiler-vault --lib azure::contract::azure_protocol_and_restart_on_sql -- --ignored --exact
       - run: cargo test --locked -p opensoft-open-profiler-account-status --test broker_http -- --ignored
       - run: cargo test --locked -p opensoft-open-profiler-account-status --lib
       - run: cargo test --locked -p opensoft-open-profiler-account-status --test http_status -- --ignored
