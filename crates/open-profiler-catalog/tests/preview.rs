@@ -143,3 +143,31 @@ fn transport_review_has_a_hard_deadline_and_is_company_bound() {
         ));
     }
 }
+
+#[test]
+fn fresh_config_directory_is_created_only_on_confirmed_import() {
+    let home = tempfile::tempdir().unwrap();
+    let cfg = home.path().join(".config");
+    let store = opensoft_open_profiler_catalog::LocalStore::new(
+        &cfg,
+        &home.path().join("claude"),
+        &home.path().join("codex"),
+        "managed",
+    );
+    let c = catalog("red");
+    let first = c.preview(&actor(), &store, &["alpha"], || Ok((grant("red"), 100)));
+    assert!(
+        first.is_ok(),
+        "A clean workstation must support a read-only preview"
+    );
+    first.unwrap().cancel();
+    assert!(!cfg.exists());
+    let mut review = c
+        .preview(&actor(), &store, &["alpha"], || Ok((grant("red"), 100)))
+        .unwrap();
+    assert!(!cfg.exists());
+    review
+        .apply(&c, &actor(), &store, "confirm", || Ok((grant("red"), 101)))
+        .unwrap();
+    assert!(cfg.join("openprofiler-managed-v1.json").is_file());
+}

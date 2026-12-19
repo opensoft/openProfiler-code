@@ -19,6 +19,20 @@ pub struct HostedReview {
 }
 
 impl HostedSelection {
+    /// Check the complete authorized inventory after assembling all pages.
+    pub fn validate_inventory(profiles: &[Profile]) -> Result<(), Error> {
+        identity::validate(profiles)
+    }
+
+    /// Confirm the service returned exactly the selected rows from this listing.
+    pub fn matches_listing(&self, company: &str, revision: &str, profiles: &[Profile]) -> bool {
+        self.company == company && self.revision == revision && self.profiles == profiles
+    }
+
+    pub fn request_id(&self) -> &str {
+        &self.request_id
+    }
+
     /// The remote review reference stays with the HTTP client.
     pub fn review(self, local: &LocalStore, now: i64) -> Result<HostedReview, Error> {
         if !identity::key(&self.company)

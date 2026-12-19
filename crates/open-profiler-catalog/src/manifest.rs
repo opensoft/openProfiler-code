@@ -6,10 +6,11 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::Read,
     path::{Component, Path, PathBuf},
 };
-use tempfile::NamedTempFile;
+
+mod staging;
 
 const FILE: &str = "openprofiler-managed-v1.json";
 const MAX: u64 = 8 * 1024 * 1024;
@@ -244,12 +245,27 @@ impl LocalStore {
             managed_root: managed_root.into(),
         }
     }
+    /// Compare a complete authorized inventory without exposing withdrawn metadata.
+    /// A removed row stays reserved locally and never becomes a personal login.
+    pub fn has_unavailable(&self, company: &str, visible: &[Profile]) -> Result<bool, Error> {
+        let ids: BTreeSet<_> = visible.iter().map(|p| &p.profile_id).collect();
+        Ok(self
+            .registry()?
+            .0
+            .records
+            .iter()
+            .any(|record| record.company == company && !ids.contains(&record.profile.profile_id)))
+    }
     pub(crate) fn reserved(&self, path: &str) -> bool {
         overlaps(&self.managed_root, path)
     }
     fn check_root(&self) -> Result<(), Error> {
         if !identity::component(&self.managed_root)
-            || !inspect(&self.config)?.is_some_and(|m| m.is_dir())
+            || inspect(&self.config)?.is_some_and(|m| !m.is_dir())
+            || !self
+                .config
+                .parent()
+                .is_some_and(|parent| matches!(inspect(parent), Ok(Some(m)) if m.is_dir()))
         {
             return Err(Error::Local);
         }
@@ -347,6 +363,19 @@ impl LocalStore {
 
     pub(crate) fn lock(&self) -> Result<File, Error> {
         self.check_root()?;
+        // A first preview on a fresh workstation must remain read-only.
+        // Create just the reviewed config leaf when the user confirms.
+        if inspect(&self.config)?.is_none() {
+            #[cfg(unix)]
+            let created = {
+                use std::os::unix::fs::DirBuilderExt;
+                fs::DirBuilder::new().mode(0o700).create(&self.config)
+            };
+            #[cfg(not(unix))]
+            let created = fs::create_dir(&self.config);
+            created.map_err(|_| Error::Local)?;
+            self.check_root()?;
+        }
         #[cfg(unix)]
         {
             use rustix::fs::{flock, FlockOperation};
@@ -383,9 +412,8 @@ impl LocalStore {
         if bytes.len() as u64 > MAX || registry.records.len() > 8000 {
             return Err(Error::Local);
         }
-        let mut tmp = NamedTempFile::new_in(&self.config).map_err(|_| Error::Local)?;
-        tmp.write_all(&bytes).map_err(|_| Error::Local)?;
-        tmp.as_file().sync_all().map_err(|_| Error::Local)?;
+        let digest = Sha256::digest(&bytes).into();
+        let tmp = staging::stage(&self.config, &bytes, &digest)?;
         if self.registry()?.1 != expected {
             return Err(Error::ReviewChanged);
         }
@@ -400,7 +428,7 @@ impl LocalStore {
         File::open(&self.config)
             .and_then(|f| f.sync_all())
             .map_err(|_| Error::Local)?;
-        Ok(Sha256::digest(bytes).into())
+        Ok(digest)
     }
 }
 
