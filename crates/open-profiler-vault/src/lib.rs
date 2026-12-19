@@ -34,6 +34,14 @@ pub struct UseRequest {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, thiserror::Error)]
 pub enum Error {
+    #[error("verification required")]
+    Reauthenticate,
+    #[error("invalid provider identity")]
+    Identity,
+    #[error("provider unavailable")]
+    Provider,
+    #[error("version conflict")]
+    Conflict,
     #[error("invalid request or configuration")]
     Invalid,
     #[error("access denied")]
@@ -55,3 +63,19 @@ pub use delivery::{Delivery, GatewaySecret, TrustedGateway, VersionedVault};
 
 mod azure;
 pub use azure::AzureVault;
+
+mod publish;
+pub use publish::{Generation, Publication};
+
+mod journal;
+pub use journal::Journal;
+pub use publish::{Committed, PublishRequest, Publisher};
+
+mod audit;
+pub use audit::{Action, Attempt};
+
+mod store;
+pub use audit::Event;
+pub use store::{Mode, Target};
+
+pub mod http;

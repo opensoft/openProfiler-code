@@ -9,7 +9,8 @@ pub struct Principal {
     pub client_id: String,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Permission {
     View,
     Use,
@@ -25,14 +26,14 @@ pub struct Scope {
 }
 
 /// The server resolves aliases to this canonical binding. The only supported mode is gateway execution.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Binding {
     pub(crate) company: String,
     pub(crate) id: String,
     pub(crate) account: Account,
     pub(crate) vault_alias: String,
     pub(crate) secret_name: String,
-    version: String,
+    pub(crate) version: String,
 }
 pub(crate) fn key(s: &str) -> bool {
     !s.is_empty()

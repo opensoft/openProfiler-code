@@ -40,7 +40,7 @@ pub trait Authority: Sync {
 
 pub struct Broker<A> {
     authority: A,
-    company: String,
+    pub(crate) company: String,
     issuer: String,
     pub(crate) audience: String,
 }

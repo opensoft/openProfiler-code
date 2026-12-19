@@ -50,7 +50,14 @@ async fn run() -> Result<(), &'static str> {
     auth.refresh_in_background();
     let mut app = http::router(store.clone(), auth.clone());
     if let Some(path) = env::var_os("STATUS_CATALOG_FILE") {
-        let routes = http::catalog_router(auth, store.clone(), std::path::Path::new(&path)).await?;
+        let routes =
+            http::catalog_router(auth.clone(), store.clone(), std::path::Path::new(&path)).await?;
+        app = app.merge(routes);
+    }
+    if let Some(path) = env::var_os("STATUS_VAULT_FILE") {
+        let routes = http::broker::router(store.clone(), auth, path.into())
+            .await
+            .map_err(|_| "broker configuration unavailable")?;
         app = app.merge(routes);
     }
     let listener = tokio::net::TcpListener::bind(listen)

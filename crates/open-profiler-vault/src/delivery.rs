@@ -12,8 +12,8 @@ use zeroize::Zeroizing;
 /// The only sink for provider material is the server-installed gateway.
 /// There is deliberately no Debug, serialization, clone or public read accessor.
 pub struct GatewaySecret {
-    value: Zeroizing<String>,
-    expires: Option<u64>,
+    pub(crate) value: Zeroizing<String>,
+    pub(crate) expires: Option<u64>,
 }
 impl GatewaySecret {
     pub fn new(value: String, expires: Option<u64>) -> Result<Self, Error> {
@@ -30,7 +30,7 @@ impl GatewaySecret {
         secret.valid_now()?;
         Ok(secret)
     }
-    fn valid_now(&self) -> Result<(), Error> {
+    pub(crate) fn valid_now(&self) -> Result<(), Error> {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| Error::Unavailable)?

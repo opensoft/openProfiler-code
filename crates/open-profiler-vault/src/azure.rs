@@ -26,6 +26,8 @@ pub struct AzureVault {
     client_id: Uuid,
     projection: PathBuf,
     client: Client,
+    #[cfg(test)]
+    fixture: Option<contract::Fixture>,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +69,13 @@ fn vault_host(name: &str) -> Result<String, Error> {
 }
 
 impl AzureVault {
+    async fn body(&self, request: RequestBuilder) -> Result<Zeroizing<Vec<u8>>, Error> {
+        #[cfg(test)]
+        if let Some(fixture) = &self.fixture {
+            return fixture.respond(request.build().map_err(unavailable)?);
+        }
+        response_bytes(request).await
+    }
     /// Read the service projection path from the workload identity webhook.
     /// Pin the expected tenant and client in trusted deployment configuration.
     pub fn workload(
@@ -107,6 +116,7 @@ impl AzureVault {
         let client = Client::builder()
             .https_only(true)
             .no_proxy()
+            .retry(reqwest::retry::never())
             .redirect(redirect::Policy::none())
             .timeout(Duration::from_secs(8))
             .build()
@@ -119,6 +129,8 @@ impl AzureVault {
             client_id,
             projection,
             client,
+            #[cfg(test)]
+            fixture: None,
         })
     }
 
@@ -179,7 +191,7 @@ impl AzureVault {
                 ("client_assertion", assertion),
             ])
     }
-    fn get(&self, id: &str, bytes: &[u8]) -> Result<RequestBuilder, Error> {
+    fn header(&self, bytes: &[u8]) -> Result<HeaderValue, Error> {
         let t: Token<'_> = serde_json::from_slice(bytes).map_err(unavailable)?;
         if !t.token_type.eq_ignore_ascii_case("bearer")
             || t.expires_in == 0
@@ -191,6 +203,14 @@ impl AzureVault {
         let auth = Zeroizing::new(format!("Bearer {}", t.access_token));
         let mut header = HeaderValue::from_str(&auth).map_err(unavailable)?;
         header.set_sensitive(true);
+        Ok(header)
+    }
+    async fn authorization(&self) -> Result<HeaderValue, Error> {
+        let assertion = self.assertion().await?;
+        self.header(&self.body(self.exchange(assertion.trim())).await?)
+    }
+    fn get(&self, id: &str, bytes: &[u8]) -> Result<RequestBuilder, Error> {
+        let header = self.header(bytes)?;
         Ok(self
             .client
             .get(id)
@@ -199,13 +219,31 @@ impl AzureVault {
     }
 }
 
+// Azure may include the default TLS port in secret IDs and continuation URLs.
+// Preserve an exact match for the origin, secret path, and version.
+fn normalized(id: &str) -> Result<reqwest::Url, Error> {
+    let url = reqwest::Url::parse(id).map_err(unavailable)?;
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || id.contains('\\')
+        || id.contains("/../")
+        || id.contains("/./")
+    {
+        return Err(Error::Denied);
+    }
+    Ok(url)
+}
+
 fn read_secret(id: &str, bytes: &[u8]) -> Result<GatewaySecret, Error> {
     let bundle: Secret<'_> = serde_json::from_slice(bytes).map_err(unavailable)?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(unavailable)?
         .as_secs();
-    if bundle.id != id
+    if normalized(bundle.id)? != normalized(id)?
         || !bundle.attributes.enabled
         || bundle.attributes.nbf.is_some_and(|start| start > now)
     {
@@ -214,7 +252,7 @@ fn read_secret(id: &str, bytes: &[u8]) -> Result<GatewaySecret, Error> {
     GatewaySecret::new(bundle.value.to_owned(), bundle.attributes.exp)
 }
 
-async fn body(request: RequestBuilder) -> Result<Zeroizing<Vec<u8>>, Error> {
+async fn response_bytes(request: RequestBuilder) -> Result<Zeroizing<Vec<u8>>, Error> {
     let mut response = request.send().await.map_err(unavailable)?;
     match response.status() {
         StatusCode::OK => {}
@@ -238,10 +276,10 @@ impl VersionedVault for AzureVault {
         let id = self.secret_id(binding)?;
         let request = {
             let assertion = self.assertion().await?;
-            let token = body(self.exchange(assertion.trim())).await?;
+            let token = self.body(self.exchange(assertion.trim())).await?;
             self.get(&id, &token)?
         };
-        read_secret(&id, &body(request).await?)
+        publication::checked_secret(binding, &id, &self.body(request).await?)
     }
 }
 #[cfg(test)]
@@ -300,6 +338,22 @@ mod tests {
             .is_err());
     }
     #[test]
+    fn normalize_only_default_https_port() {
+        let base = "https://approved-demo.vault.azure.net/secrets/key/1";
+        assert_eq!(
+            normalized(base).unwrap(),
+            normalized("https://approved-demo.vault.azure.net:443/secrets/key/1").unwrap()
+        );
+        for url in [
+            "http://demo.invalid/",
+            "https://demo.invalid:444/",
+            "https://user@demo.invalid/",
+            "https://demo.invalid/#fragment",
+        ] {
+            assert!(normalized(url).is_err())
+        }
+    }
+    #[test]
     fn reject_unapproved_hosts_companies_and_aliases() {
         for name in [
             "",
@@ -341,3 +395,10 @@ mod tests {
         assert!(parse(&malformed).is_err());
     }
 }
+
+#[cfg(test)]
+mod contract;
+mod publication;
+
+#[cfg(test)]
+mod live;
