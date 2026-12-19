@@ -26,6 +26,13 @@ Review the [contribution guide](https://github.com/opensoft/openProfiler/blob/ma
 and [security policy](SECURITY.md). Licensed under [Apache 2.0](LICENSE).
 See [NOTICE](NOTICE).
 
+## Hosted vault qualification
+
+The [optional hosted broker](crates/open-profiler-vault/README.md) is under
+qualification for v0.4.0. Delivery is disabled by default. The
+[qualification record](crates/open-profiler-vault/qualification.md) tracks
+the separate live vault and provider gate.
+
 ## Company profile catalog in v0.3.0
 
 The Windows preview and the headless helper share the

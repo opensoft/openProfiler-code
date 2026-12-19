@@ -51,7 +51,7 @@ impl From<sqlx::Error> for Fault {
 #[derive(Clone)]
 pub struct Store {
     engine: Engine,
-    pool: AnyPool,
+    pub(crate) pool: AnyPool,
 }
 
 #[derive(Debug, serde::Serialize)]

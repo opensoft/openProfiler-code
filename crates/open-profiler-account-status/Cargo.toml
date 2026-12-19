@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+opensoft-open-profiler-vault = { path = "../open-profiler-vault" }
 axum = "0.8"
 jsonwebtoken = "9.3"
 opensoft-open-profiler-catalog = { path = "../open-profiler-catalog" }
