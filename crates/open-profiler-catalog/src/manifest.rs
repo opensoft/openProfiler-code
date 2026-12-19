@@ -6,10 +6,11 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::Read,
     path::{Component, Path, PathBuf},
 };
-use tempfile::NamedTempFile;
+
+mod staging;
 
 const FILE: &str = "openprofiler-managed-v1.json";
 const MAX: u64 = 8 * 1024 * 1024;
@@ -411,9 +412,8 @@ impl LocalStore {
         if bytes.len() as u64 > MAX || registry.records.len() > 8000 {
             return Err(Error::Local);
         }
-        let mut tmp = NamedTempFile::new_in(&self.config).map_err(|_| Error::Local)?;
-        tmp.write_all(&bytes).map_err(|_| Error::Local)?;
-        tmp.as_file().sync_all().map_err(|_| Error::Local)?;
+        let digest = Sha256::digest(&bytes).into();
+        let tmp = staging::stage(&self.config, &bytes, &digest)?;
         if self.registry()?.1 != expected {
             return Err(Error::ReviewChanged);
         }
@@ -428,7 +428,7 @@ impl LocalStore {
         File::open(&self.config)
             .and_then(|f| f.sync_all())
             .map_err(|_| Error::Local)?;
-        Ok(Sha256::digest(bytes).into())
+        Ok(digest)
     }
 }
 
