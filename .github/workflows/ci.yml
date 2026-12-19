@@ -117,6 +117,7 @@ jobs:
       - run: cargo test -p opensoft-open-profiler-broker
       - run: cargo clippy -p opensoft-open-profiler-broker --all-targets -- -D warnings
       - run: cargo test -p opensoft-open-profiler
+      - run: cargo clippy --locked -p opensoft-open-profiler --all-targets -- -D warnings
       - run: cargo check -p opensoft-open-profiler
 
   tauri-check:
