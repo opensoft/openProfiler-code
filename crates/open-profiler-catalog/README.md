@@ -11,3 +11,14 @@ Use a fresh private pipe for each review. Send one JSON line containing just the
 After consent, send the exact matching JSON line obtained from the authenticated apply endpoint. The helper rechecks expiry and local state and returns `version`, `items` and `interrupted`. Each item has a `profile_id` and `outcome` of `credential_pending`, `unchanged` or `conflict`. On interruption or missing acknowledgment, refresh and preview again. The registry cannot authorize use. Require separate fresh admission before any managed launch.
 
 See [qualification](qualification.md) for protected evidence requirements and the separate release decision.
+
+## Recovery after a forced stop
+
+Review and confirm the same selection again. Each fully committed profile
+survives. On Linux with unnamed file support, an interrupted write leaves no
+partial file in the configuration directory. On Windows and other filesystems
+that require a name, a retry of the same write checks its reserved staging
+path and the exact prefix of the intended bytes before replacing it. A
+different selection may have a different staging path. Preview and cancel
+never clean up files. Do not delete unrelated temporary files or rely on
+this recovery to identify temporary files created by older builds.
