@@ -327,3 +327,146 @@ describe("company accounts", () => {
     expect(container.textContent).toContain("Company status is unavailable");
   });
 });
+
+describe("company profile import", () => {
+  beforeEach(() => {
+    native.mockResolvedValue(null);
+  });
+  const view = { ...inventory("active"), catalog_enabled: true };
+  const entry = {
+    profile_id: "one",
+    name: "example",
+    provider: "claude",
+    display_name: "Work profile",
+    aliases: ["short-name"],
+    destination: "managed/example",
+  };
+  const listing = {
+    stage: "list",
+    profiles: [entry],
+    unavailable_local: false,
+  };
+  const review = { stage: "review", changes: [{ ...entry, action: "add" }] };
+  async function open() {
+    await act(async () =>
+      root.render(<CompanyAccounts profiles={[]} desktopActivePaths={[]} />),
+    );
+    expect(native).toHaveBeenCalledTimes(1);
+    await act(async () => button("Browse company profiles").click());
+  }
+  async function select() {
+    await act(async () =>
+      container
+        .querySelector<HTMLInputElement>('input[type="checkbox"]')!
+        .click(),
+    );
+    await act(async () => button("Review import").click());
+  }
+  it("reviews only selected metadata, requires confirmation and reports pending credentials", async () => {
+    native
+      .mockResolvedValueOnce(view)
+      .mockResolvedValueOnce(listing)
+      .mockResolvedValueOnce(review)
+      .mockResolvedValueOnce({
+        stage: "result",
+        items: [{ profile_id: "one", outcome: "credential_pending" }],
+        interrupted: false,
+      });
+    await open();
+    expect(button("Review import").disabled).toBe(true);
+    await select();
+    expect(container.textContent).toContain("managed/example");
+    expect(container.textContent).toContain("short-name");
+    expect(native).toHaveBeenCalledTimes(3);
+    const request = native.mock.calls[2][1].request;
+    expect(request).toMatchObject({
+      company: "fixture-company",
+      action: "preview",
+      ids: ["one"],
+    });
+    await act(async () => button("Apply import").click());
+    expect(native.mock.calls[3][1].request).toEqual({
+      company: request.company,
+      flow: request.flow,
+      action: "apply",
+    });
+    expect(container.textContent).toContain("Credential pending");
+    expect(container.textContent).not.toContain("Work profile");
+  });
+
+  it("drops protected rows on cancellation and scope changes, even after a late preview", async () => {
+    let finish!: (r: typeof review) => void;
+    const late = new Promise<typeof review>((resolve) => {
+      finish = resolve;
+    });
+    native
+      .mockResolvedValueOnce(view)
+      .mockResolvedValueOnce(listing)
+      .mockReturnValueOnce(late)
+      .mockResolvedValueOnce(null);
+    await open();
+    await select();
+    await act(async () => button("Cancel import").click());
+    await act(async () => finish(review));
+    expect(container.textContent).not.toContain("Work profile");
+    expect(container.textContent).not.toContain("Apply import");
+    expect(native.mock.calls.map((c) => c[1]?.request?.action)).not.toContain(
+      "apply",
+    );
+    expect(native.mock.calls[3][1].request.action).toBe("cancel");
+  });
+
+  it("removes rows before a company change and drops a late catalog listing", async () => {
+    let finish!: (r: typeof listing) => void;
+    const late = new Promise<typeof listing>((resolve) => {
+      finish = resolve;
+    });
+    native.mockImplementation(async (command, args) => {
+      if (command === "company_accounts") return view;
+      if (command === "company_profiles" && args.request.action === "browse")
+        return late;
+      return null;
+    });
+    await open();
+    const picker = container.querySelector("select")!;
+    await act(async () => {
+      picker.value = "second";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => finish(listing));
+    expect(container.textContent).not.toContain("Work profile");
+    expect(
+      native.mock.calls.some((c) => c[1]?.request?.action === "cancel"),
+    ).toBe(true);
+  });
+
+  it("discards a rejected apply and requires a new browse", async () => {
+    native
+      .mockResolvedValueOnce(view)
+      .mockResolvedValueOnce(listing)
+      .mockResolvedValueOnce(review)
+      .mockRejectedValueOnce("Review expired");
+    await open();
+    await select();
+    await act(async () => button("Apply import").click());
+    expect(container.textContent).toContain("Review expired");
+    expect(container.textContent).not.toContain("Work profile");
+    expect(container.textContent).not.toContain("Apply import");
+    expect(button("Browse company profiles").disabled).toBe(false);
+  });
+
+  it("does not apply a selection containing only conflicts or unchanged records", async () => {
+    native
+      .mockResolvedValueOnce(view)
+      .mockResolvedValueOnce({ ...listing, unavailable_local: true })
+      .mockResolvedValueOnce({
+        ...review,
+        changes: [{ ...entry, action: "conflict" }],
+      });
+    await open();
+    expect(container.textContent).toContain("remain managed");
+    await select();
+    expect(container.textContent).toContain("Conflict");
+    expect(button("Apply import").disabled).toBe(true);
+  });
+});

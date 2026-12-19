@@ -20,6 +20,7 @@ use uuid::Uuid;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
+    catalog_client_id: Option<String>,
     company_id: String,
     service_origin: String,
     authorization_endpoint: String,
@@ -62,11 +63,14 @@ struct CompanyCatalog {
 
 #[derive(Default)]
 struct Session {
+    catalog: Option<catalog::Flow>,
     company: usize,
     generation: u64,
     token: Option<String>,
     sign_in_url: Option<Url>,
 }
+
+pub(crate) mod catalog;
 
 pub(crate) struct CompanyState {
     settings: Result<Vec<Config>, String>,
@@ -112,6 +116,7 @@ impl CompanyState {
         if session.company != index {
             session.company = index;
             session.generation += 1;
+            session.catalog = None;
             session.token = None;
             session.sign_in_url = None;
         }
@@ -202,6 +207,7 @@ impl CompanyState {
         }
         if status == StatusCode::UNAUTHORIZED {
             session.generation += 1;
+            session.catalog = None;
             session.token = None;
             session.sign_in_url = None;
             return Err("Company session expired. Sign in again".into());
@@ -387,6 +393,10 @@ impl Config {
             || !identifier(&self.company_id)
             || self.client_id.is_empty()
             || self.client_id.len() > 128
+            || self
+                .catalog_client_id
+                .as_ref()
+                .is_some_and(|id| !identifier(id) || id == &self.client_id)
         {
             return Err("Invalid company service or identity configuration".into());
         }
@@ -637,6 +647,7 @@ struct Page {
 }
 #[derive(Serialize)]
 pub(crate) struct CompanyView {
+    catalog_enabled: bool,
     company_id: Option<String>,
     companies: Vec<String>,
     signed_in: bool,
@@ -660,6 +671,7 @@ pub(crate) async fn company_accounts(app: tauri::AppHandle) -> Result<CompanyVie
 fn accounts(state: &CompanyState) -> Result<CompanyView, String> {
     let config = state.config()?;
     let mut view = CompanyView {
+        catalog_enabled: config.is_some_and(|c| c.catalog_client_id.is_some()),
         company_id: config.map(|config| config.company_id.clone()),
         companies: state
             .configs()?
@@ -903,6 +915,7 @@ pub(crate) fn company_sign_out(state: State<'_, CompanyState>) -> Result<(), Str
         .lock()
         .map_err(|_| "Company session unavailable")?;
     session.generation += 1;
+    session.catalog = None;
     session.token = None;
     session.sign_in_url = None;
     Ok(())
@@ -941,6 +954,7 @@ fn sign_in(state: &CompanyState) -> Result<(), String> {
             .lock()
             .map_err(|_| "Company session unavailable")?;
         session.generation += 1;
+        session.catalog = None;
         session.token = None;
         (session.company, session.generation)
     };
@@ -950,6 +964,7 @@ fn sign_in(state: &CompanyState) -> Result<(), String> {
         .ok_or("Company service is not configured")?;
     let token = browser_login(
         config,
+        &config.client_id,
         |url| {
             let mut session = state
                 .session
@@ -986,6 +1001,7 @@ fn open_browser(url: &Url) -> Result<(), String> {
 
 fn browser_login(
     config: &Config,
+    client_id: &str,
     remember_url: impl FnOnce(&Url) -> Result<(), String>,
     current: impl Fn() -> bool,
 ) -> Result<String, String> {
@@ -1005,7 +1021,7 @@ fn browser_login(
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let mut url = endpoint(&config.authorization_endpoint)?;
     url.query_pairs_mut().extend_pairs([
-        ("client_id", config.client_id.as_str()),
+        ("client_id", client_id),
         ("response_type", "code"),
         ("scope", "openid"),
         ("code_challenge_method", "S256"),
@@ -1059,7 +1075,7 @@ fn browser_login(
         .form(&[
             ("grant_type", "authorization_code"),
             ("code", code.as_str()),
-            ("client_id", config.client_id.as_str()),
+            ("client_id", client_id),
             ("code_verifier", verifier.as_str()),
             ("redirect_uri", callback.as_str()),
         ])

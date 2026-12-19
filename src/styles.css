@@ -815,3 +815,33 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+.catalog {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border-top: 1px solid #244358;
+  padding-top: 14px;
+  overflow-wrap: anywhere;
+}
+.catalog .company-accounts__list {
+  max-height: 45vh;
+  overflow: auto;
+  padding: 3px;
+}
+.catalog input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 4px;
+  accent-color: #65e6c4;
+}
+.catalog label[for] {
+  cursor: pointer;
+}
+.catalog p {
+  margin: 0;
+  line-height: 1.5;
+}
+.catalog .company-accounts__actions:empty {
+  display: none;
+}

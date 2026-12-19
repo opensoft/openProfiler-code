@@ -1,3 +1,4 @@
+import { CompanyProfiles } from "./CompanyProfiles";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -302,6 +303,9 @@ export function CompanyAccounts({
       </div>
       {signingIn ? (
         <p role="status">Waiting for sign-in in your browser.</p>
+      ) : null}
+      {view?.catalog_enabled && view.company_id && !busy && !error ? (
+        <CompanyProfiles key={view.company_id} company={view.company_id} />
       ) : null}
       {checked ? <p>Checked {checked.toLocaleTimeString()}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
