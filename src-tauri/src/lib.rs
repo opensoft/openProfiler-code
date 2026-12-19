@@ -321,6 +321,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_snapshot,
             account_status::company_accounts,
+            account_status::catalog::company_profiles,
             account_status::company_set_status,
             account_status::company_sign_in,
             account_status::company_reopen_sign_in,

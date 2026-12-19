@@ -55,6 +55,7 @@ export interface CompanyAccount {
   can_manage: boolean;
 }
 export interface CompanyView {
+  catalog_enabled?: boolean;
   company_id: string | null;
   companies: string[];
   signed_in: boolean;
