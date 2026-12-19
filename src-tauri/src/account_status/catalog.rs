@@ -53,7 +53,7 @@ enum Step {
         token: String,
         request_id: String,
         review_ref: String,
-        review: HostedReview,
+        review: Box<HostedReview>,
     },
 }
 impl Flow {
@@ -325,7 +325,7 @@ fn preview(
             token,
             request_id,
             review_ref,
-            review,
+            review: Box::new(review),
         },
     ))
 }
