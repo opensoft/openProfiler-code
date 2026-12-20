@@ -7,6 +7,19 @@ const providers = providerCatalog.providers;
 
 type ProviderId = string;
 type ZaiMode = "standard" | "coding";
+type SetupSubmission = {
+  request_id: string;
+  provider: "zai";
+  account_mode: "standard_api";
+  declared_identity: string;
+  environment: "qa";
+  intended_use: "omniroute_qa";
+};
+type SetupRecord = {
+  revision: number;
+  state: "pending" | "approved" | "rejected";
+  reason_code: string | null;
+};
 
 export function ProviderSetup({
   companyEpoch = 0,
@@ -24,12 +37,19 @@ export function ProviderSetup({
     view: CompanyView;
   } | null>(null);
   const [error, setError] = useState("");
+  const [accountEmail, setAccountEmail] = useState("");
+  const [setupSubmission, setSetupSubmission] =
+    useState<SetupSubmission | null>(null);
+  const [setupRecord, setSetupRecord] = useState<SetupRecord | null>(null);
+  const [setupSession, setSetupSession] = useState<string | null>(null);
+  const [setupBusy, setSetupBusy] = useState(false);
   const request = useRef(0);
 
   useEffect(() => {
     ++request.current;
     setCompanyResult(null);
     setChecking(false);
+    setSetupBusy(false);
   }, [companyEpoch]);
 
   async function open(action: "signup" | "keys" | "coding" | "guide") {
@@ -48,8 +68,16 @@ export function ProviderSetup({
     setCompanyResult(null);
     try {
       const view = await invoke<CompanyView>("company_accounts");
-      if (current === request.current)
+      if (current === request.current) {
+        const identity = `${view.company_id}/${view.session_generation}`;
+        if (!view.signed_in || (setupSession && setupSession !== identity)) {
+          setSetupSubmission(null);
+          setSetupRecord(null);
+          setSetupSession(null);
+          setAccountEmail("");
+        }
         setCompanyResult({ epoch: companyEpoch, view });
+      }
     } catch (reason) {
       if (current === request.current) {
         setError(String(reason));
@@ -57,6 +85,53 @@ export function ProviderSetup({
       }
     } finally {
       if (current === request.current) setChecking(false);
+    }
+  }
+
+  async function submitSetup() {
+    if (!companyView?.signed_in || selected !== "zai" || zaiMode !== "standard")
+      return;
+    const current = request.current;
+    setSetupSession(
+      `${companyView.company_id}/${companyView.session_generation}`,
+    );
+    const submission = setupSubmission ?? {
+      request_id: crypto.randomUUID(),
+      provider: "zai" as const,
+      account_mode: "standard_api" as const,
+      declared_identity: accountEmail.trim(),
+      environment: "qa" as const,
+      intended_use: "omniroute_qa" as const,
+    };
+    setSetupSubmission(submission);
+    setSetupBusy(true);
+    setError("");
+    try {
+      const record = await invoke<SetupRecord>("company_create_setup_request", {
+        submission,
+      });
+      if (current === request.current) setSetupRecord(record);
+    } catch (reason) {
+      if (current === request.current) setError(String(reason));
+    } finally {
+      if (current === request.current) setSetupBusy(false);
+    }
+  }
+
+  async function refreshSetup() {
+    if (!setupSubmission) return;
+    const current = request.current;
+    setSetupBusy(true);
+    setError("");
+    try {
+      const record = await invoke<SetupRecord>("company_setup_request_status", {
+        submission: setupSubmission,
+      });
+      if (current === request.current) setSetupRecord(record);
+    } catch (reason) {
+      if (current === request.current) setError(String(reason));
+    } finally {
+      if (current === request.current) setSetupBusy(false);
     }
   }
 
@@ -72,7 +147,7 @@ export function ProviderSetup({
       <div className="provider-setup__header">
         <div>
           <p className="eyebrow">Provider accounts</p>
-          <h2>Provider setup guides</h2>
+          <h2>Set up a provider account</h2>
           <p>
             Choose a model maker, sign in on its official site, then check the
             company account record.
@@ -87,6 +162,7 @@ export function ProviderSetup({
               ++request.current;
               setCompanyResult(null);
               setChecking(false);
+              setSetupBusy(false);
             }
             setExpanded(!expanded);
           }}
@@ -113,12 +189,18 @@ export function ProviderSetup({
                   setSelected(item.id);
                   setCompanyResult(null);
                   setChecking(false);
+                  setSetupBusy(false);
                   setError("");
+                  setSetupSubmission(null);
+                  setSetupRecord(null);
+                  setSetupSession(null);
                 }}
               >
                 <strong>{item.name}</strong>
                 <span>{item.models}</span>
-                <span>Guide only</span>
+                <span>
+                  {item.id === "zai" ? "QA review request" : "Guide only"}
+                </span>
               </button>
             ))}
           </div>
@@ -126,8 +208,9 @@ export function ProviderSetup({
           <div className="provider-setup__steps">
             <h3>{provider.name} setup</h3>
             <p>
-              Setup guidance and company status readback are available. Account
-              enrollment and credential connection are pending.
+              Z.ai Standard API requests can enter company review. Credential
+              enrollment and connection publication are separate steps. Other
+              providers currently offer setup guidance.
             </p>
             {selected === "zai" ? (
               <>
@@ -175,6 +258,80 @@ export function ProviderSetup({
                         Open Z.ai API keys
                       </button>
                     </div>
+                    {companyView?.signed_in && (
+                      <div className="provider-setup__status">
+                        <h4>Request a company connection</h4>
+                        <p>
+                          Enter the Z.ai account email for QA OmniRoute review.
+                          Do not enter an API key. This request cannot start a
+                          model call or change account status.
+                        </p>
+                        <label>
+                          Z.ai account email
+                          <input
+                            type="email"
+                            required
+                            maxLength={256}
+                            value={accountEmail}
+                            disabled={setupSubmission !== null}
+                            onChange={(event) =>
+                              setAccountEmail(event.target.value)
+                            }
+                          />
+                        </label>
+                        <div className="actions">
+                          {!setupRecord && (
+                            <button
+                              className="button"
+                              type="button"
+                              disabled={
+                                setupBusy ||
+                                (!setupSubmission &&
+                                  !accountEmail.includes("@"))
+                              }
+                              onClick={() => void submitSetup()}
+                            >
+                              {setupSubmission
+                                ? "Retry same request"
+                                : "Request review"}
+                            </button>
+                          )}
+                          {setupSubmission && (
+                            <button
+                              className="button"
+                              type="button"
+                              disabled={setupBusy}
+                              onClick={() => void refreshSetup()}
+                            >
+                              Refresh request
+                            </button>
+                          )}
+                        </div>
+                        {setupRecord && (
+                          <p role="status">
+                            Request {setupRecord.state} (revision{" "}
+                            {setupRecord.revision}).
+                            {setupRecord.state === "rejected"
+                              ? ` Review reason: ${setupRecord.reason_code ?? "unspecified"}.`
+                              : setupRecord.state === "approved"
+                                ? " Company account registration, vault credential, and route approval are separate pending steps."
+                                : " A different company reviewer must verify the account, company ownership, and plan."}
+                          </p>
+                        )}
+                        {setupRecord?.state === "rejected" && (
+                          <button
+                            className="button"
+                            type="button"
+                            onClick={() => {
+                              setSetupSubmission(null);
+                              setSetupRecord(null);
+                            }}
+                          >
+                            Correct and request again
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>

@@ -107,6 +107,7 @@ jobs:
       - run: cargo test --locked -p opensoft-open-profiler-account-status --test broker_http -- --ignored
       - run: cargo test --locked -p opensoft-open-profiler-account-status --lib
       - run: cargo test --locked -p opensoft-open-profiler-account-status --test http_status -- --ignored
+      - run: cargo test --locked -p opensoft-open-profiler-account-status --test setup_http -- --ignored
       - run: cargo test --locked -p opensoft-open-profiler-account-status --test catalog_http -- --include-ignored
       - run: python3 integrations/smoke_shared_status.py
       - run: cargo clippy --locked -p opensoft-open-profiler-account-status --all-targets -- -D warnings

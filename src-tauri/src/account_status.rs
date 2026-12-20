@@ -530,6 +530,14 @@ impl Config {
             self.company_id
         )
     }
+
+    fn setup_url(&self) -> String {
+        format!(
+            "{}/v1/companies/{}/setup-requests",
+            self.service_origin.trim_end_matches('/'),
+            self.company_id
+        )
+    }
 }
 
 impl ManagedRoot {
@@ -651,6 +659,7 @@ pub(crate) struct CompanyView {
     company_id: Option<String>,
     companies: Vec<String>,
     signed_in: bool,
+    session_generation: u64,
     accounts: Vec<Account>,
     bindings: Vec<BindingView>,
 }
@@ -659,6 +668,192 @@ struct BindingView {
     provider: Provider,
     path: String,
     account_ref: String,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SetupSubmission {
+    request_id: Uuid,
+    provider: String,
+    account_mode: String,
+    declared_identity: String,
+    environment: String,
+    intended_use: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupRecord {
+    company_id: String,
+    submission: SetupSubmission,
+    requester: String,
+    revision: i64,
+    state: String,
+    review: Option<SetupWireReview>,
+    reviewer: Option<String>,
+    created_at: i64,
+    reviewed_at: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupWireReview {
+    review_id: Uuid,
+    expected_revision: i64,
+    decision: String,
+    reason_code: Option<String>,
+    identity_evidence_ref: Option<String>,
+    ownership_evidence_ref: Option<String>,
+    entitlement_evidence_ref: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct SetupView {
+    state: String,
+    revision: i64,
+    reason_code: Option<String>,
+}
+
+impl SetupRecord {
+    fn into_view(self) -> SetupView {
+        SetupView {
+            state: self.state,
+            revision: self.revision,
+            reason_code: self.review.and_then(|review| review.reason_code),
+        }
+    }
+}
+
+fn valid_setup_record(record: &SetupRecord, company: &str, request: &SetupSubmission) -> bool {
+    let stage = match (
+        record.state.as_str(),
+        record.revision,
+        record.review.as_ref(),
+    ) {
+        ("pending", 1, None) => record.reviewer.is_none() && record.reviewed_at.is_none(),
+        ("approved", 2, Some(review)) => {
+            !review.review_id.is_nil()
+                && review.expected_revision == 1
+                && review.decision == "approved"
+                && review.reason_code.is_none()
+                && review.identity_evidence_ref.is_some()
+                && review.ownership_evidence_ref.is_some()
+                && review.entitlement_evidence_ref.is_some()
+                && record.reviewer.is_some()
+                && record.reviewed_at.is_some()
+        }
+        ("rejected", 2, Some(review)) => {
+            !review.review_id.is_nil()
+                && review.expected_revision == 1
+                && review.decision == "rejected"
+                && matches!(
+                    review.reason_code.as_deref(),
+                    Some(
+                        "identity_unverified"
+                            | "ownership_unverified"
+                            | "plan_unverified"
+                            | "other"
+                    )
+                )
+                && record.reviewer.is_some()
+                && record.reviewed_at.is_some()
+        }
+        _ => false,
+    };
+    record.company_id == company
+        && record.submission == *request
+        && stage
+        && record.requester.len() == 64
+        && record.created_at > 0
+}
+
+#[tauri::command]
+pub(crate) async fn company_create_setup_request(
+    app: tauri::AppHandle,
+    submission: SetupSubmission,
+) -> Result<SetupView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        setup_request(
+            &app.state::<CompanyState>(),
+            submission,
+            SetupAction::Create,
+        )
+    })
+    .await
+    .map_err(|_| "Setup request unavailable".to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn company_setup_request_status(
+    app: tauri::AppHandle,
+    submission: SetupSubmission,
+) -> Result<SetupView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        setup_request(
+            &app.state::<CompanyState>(),
+            submission,
+            SetupAction::Status,
+        )
+    })
+    .await
+    .map_err(|_| "Setup request status unavailable".to_string())?
+}
+
+#[derive(Clone, Copy)]
+enum SetupAction {
+    Create,
+    Status,
+}
+
+fn setup_request(
+    state: &CompanyState,
+    submission: SetupSubmission,
+    action: SetupAction,
+) -> Result<SetupView, String> {
+    let config = state.config()?.ok_or("Company service is not configured")?;
+    if submission.provider != "zai"
+        || submission.account_mode != "standard_api"
+        || submission.environment != "qa"
+        || submission.intended_use != "omniroute_qa"
+        || !submission.declared_identity.contains('@')
+        || submission.declared_identity.len() > 256
+        || !submission
+            .declared_identity
+            .chars()
+            .all(|c| c.is_ascii_graphic())
+    {
+        return Err("Invalid setup request".into());
+    }
+    let (generation, token) = state.bearer(&config.company_id)?;
+    let client = client()?;
+    let request = match action {
+        SetupAction::Create => client.post(config.setup_url()).json(&submission),
+        SetupAction::Status => {
+            client.get(format!("{}/{}", config.setup_url(), submission.request_id))
+        }
+    };
+    let failed = match action {
+        SetupAction::Create => "Setup request result is uncertain. Retry the same request",
+        SetupAction::Status => "Setup request status is unavailable",
+    };
+    let response = request
+        .bearer_auth(token)
+        .send()
+        .map_err(|_| failed.to_string())?;
+    state.verify_session(generation, response.status())?;
+    if !response.status().is_success() {
+        return Err(match action {
+            SetupAction::Create => "Setup request was not accepted. Check company access and retry",
+            SetupAction::Status => "Setup request status is unavailable",
+        }
+        .into());
+    }
+    let record: SetupRecord = decode(response)?;
+    state.verify_session(generation, StatusCode::OK)?;
+    if !valid_setup_record(&record, &config.company_id, &submission) {
+        return Err("Setup service returned a mismatched request".into());
+    }
+    Ok(record.into_view())
 }
 
 #[tauri::command]
@@ -670,6 +865,10 @@ pub(crate) async fn company_accounts(app: tauri::AppHandle) -> Result<CompanyVie
 
 fn accounts(state: &CompanyState) -> Result<CompanyView, String> {
     let config = state.config()?;
+    let session = state
+        .session
+        .lock()
+        .map_err(|_| "Company session unavailable")?;
     let mut view = CompanyView {
         catalog_enabled: config.is_some_and(|c| c.catalog_client_id.is_some()),
         company_id: config.map(|config| config.company_id.clone()),
@@ -678,15 +877,12 @@ fn accounts(state: &CompanyState) -> Result<CompanyView, String> {
             .iter()
             .map(|entry| entry.company_id.clone())
             .collect(),
-        signed_in: state
-            .session
-            .lock()
-            .map_err(|_| "Company session unavailable")?
-            .token
-            .is_some(),
+        signed_in: session.token.is_some(),
+        session_generation: session.generation,
         accounts: Vec::new(),
         bindings: Vec::new(),
     };
+    drop(session);
     let Some(config) = config.filter(|_| view.signed_in) else {
         return Ok(view);
     };
@@ -1158,6 +1354,42 @@ mod tests {
         "client_id": "openprofiler",
         "managed_roots": [{"provider":"codex","path":"managed"}]
     }"#;
+
+    #[test]
+    fn setup_response_redacts_review_evidence_before_webview() {
+        let submission = SetupSubmission {
+            request_id: Uuid::new_v4(),
+            provider: "zai".into(),
+            account_mode: "standard_api".into(),
+            declared_identity: "qa@example.invalid".into(),
+            environment: "qa".into(),
+            intended_use: "omniroute_qa".into(),
+        };
+        let record = SetupRecord {
+            company_id: "company".into(),
+            submission: submission.clone(),
+            requester: "a".repeat(64),
+            revision: 2,
+            state: "approved".into(),
+            review: Some(SetupWireReview {
+                review_id: Uuid::new_v4(),
+                expected_revision: 1,
+                decision: "approved".into(),
+                reason_code: None,
+                identity_evidence_ref: Some("identity-ref".into()),
+                ownership_evidence_ref: Some("ownership-ref".into()),
+                entitlement_evidence_ref: Some("entitlement-ref".into()),
+            }),
+            reviewer: Some("b".repeat(64)),
+            created_at: 1,
+            reviewed_at: Some(2),
+        };
+        assert!(valid_setup_record(&record, "company", &submission));
+        let view = serde_json::to_string(&record.into_view()).unwrap();
+        assert!(view.contains("approved"));
+        assert!(!view.contains("identity-ref"));
+        assert!(!view.contains("qa@example.invalid"));
+    }
 
     struct TestDirectory(PathBuf);
 
