@@ -47,7 +47,7 @@ export interface DesktopAppStatus {
 
 export interface CompanyAccount {
   company_id: string;
-  provider: Provider;
+  provider: string;
   account_ref: string;
   status: "active" | "paused" | "unknown";
   revision: string | null;
@@ -64,7 +64,7 @@ export interface CompanyView {
 }
 export interface CompanyAccountEdit {
   company_id: string;
-  provider: Provider;
+  provider: string;
   account_ref: string;
   desired_status: "active" | "paused";
   expected_revision: string | null;

@@ -33,10 +33,14 @@ export function CompanyAccounts({
   profiles,
   desktopActivePaths,
   windowsPaths = false,
+  onCompanyViewChanged,
+  refreshEpoch = 0,
 }: {
   profiles: Profile[];
   desktopActivePaths: string[];
   windowsPaths?: boolean;
+  onCompanyViewChanged?: () => void;
+  refreshEpoch?: number;
 }) {
   const [view, setView] = useState<CompanyView | null>(null);
   const [checked, setChecked] = useState<Date | null>(null);
@@ -52,12 +56,14 @@ export function CompanyAccounts({
     try {
       const data = await invoke<CompanyView>("company_accounts");
       if (current !== request.current) return;
+      onCompanyViewChanged?.();
       setView(data);
       setChecked(data.signed_in ? new Date() : null);
       setPending((edit) => (edit && canRetry(data, edit) ? edit : null));
       return data;
     } catch (reason) {
       if (current !== request.current) return;
+      onCompanyViewChanged?.();
       const message = String(reason);
       setView((old) =>
         old
@@ -77,7 +83,7 @@ export function CompanyAccounts({
         return null;
       }
     }
-  }, []);
+  }, [onCompanyViewChanged]);
 
   useEffect(() => {
     if (
@@ -91,7 +97,12 @@ export function CompanyAccounts({
     };
   }, [refresh]);
 
+  useEffect(() => {
+    if (refreshEpoch > 0) void refresh();
+  }, [refreshEpoch, refresh]);
+
   async function session(action: "company_sign_in" | "company_sign_out") {
+    onCompanyViewChanged?.();
     const current = ++sessionRequest.current;
     ++request.current;
     setView((old) =>
@@ -126,6 +137,7 @@ export function CompanyAccounts({
   }
 
   async function selectCompany(companyId: string) {
+    onCompanyViewChanged?.();
     ++request.current;
     setView((old) =>
       old
@@ -346,9 +358,12 @@ export function CompanyAccounts({
                     {account.revision ? ` · Revision ${account.revision}` : ""}
                   </span>
                   <span>
-                    {locals.some((p) => p.credentialPresent)
-                      ? "Local credential present"
-                      : "No local credential"}
+                    {account.provider === "codex" ||
+                    account.provider === "claude"
+                      ? locals.some((p) => p.credentialPresent)
+                        ? "Local credential present"
+                        : "No local credential"
+                      : "Hosted credential managed separately"}
                     {selected ? " · Selected on this device" : ""}
                   </span>
                 </div>

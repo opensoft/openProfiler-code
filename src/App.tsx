@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { CompanyAccounts } from "./CompanyAccounts";
+import { ProviderSetup } from "./ProviderSetup";
 import { getVersion } from "@tauri-apps/api/app";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -344,6 +345,16 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [activating, setActivating] = useState("");
   const [desktopActivating, setDesktopActivating] = useState("");
+  const [companyEpoch, setCompanyEpoch] = useState(0);
+  const [companyRefreshEpoch, setCompanyRefreshEpoch] = useState(0);
+
+  const companyViewChanged = useCallback(() => {
+    setCompanyEpoch((value) => value + 1);
+  }, []);
+
+  const refreshCompanyAfterSetupError = useCallback(() => {
+    setCompanyRefreshEpoch((value) => value + 1);
+  }, []);
 
   const loadProfiles = useCallback(async () => {
     setLoading(true);
@@ -523,6 +534,13 @@ export default function App() {
         profiles={inventory?.profiles ?? []}
         desktopActivePaths={desktop?.activeProfilePaths ?? []}
         windowsPaths={desktop?.platformSupported}
+        onCompanyViewChanged={companyViewChanged}
+        refreshEpoch={companyRefreshEpoch}
+      />
+
+      <ProviderSetup
+        companyEpoch={companyEpoch}
+        onStatusCheckFailed={refreshCompanyAfterSetupError}
       />
 
       <section className="summary" aria-label="Profile inventory summary">
