@@ -50,6 +50,11 @@ struct Settings {
     target: Target,
     sources: BTreeMap<String, Target>,
     gateway_url: String,
+    #[serde(default = "default_gateway_timeout")]
+    gateway_timeout_seconds: u64,
+    /// When configured, trust only this private CA for gateway requests.
+    #[serde(default, deserialize_with = "private_ca")]
+    gateway_ca_pem: Option<String>,
     expires_at: i64,
     grants: Vec<Grant>,
 }
@@ -471,6 +476,46 @@ impl Gateway for HttpsGateway {
         Ok(())
     }
 }
+// A missing field retains public roots. An explicit null must not restore them.
+fn private_ca<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
+
+fn default_gateway_timeout() -> u64 {
+    8
+}
+
+fn gateway_client(private_ca: Option<&str>, seconds: u64) -> Result<reqwest::Client, Error> {
+    // Keep the HTTP ceiling inside the broker's 30-second operation deadline.
+    if !(1..=25).contains(&seconds) {
+        return Err(Error::Invalid);
+    }
+    let mut builder = reqwest::Client::builder()
+        .https_only(true)
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .timeout(std::time::Duration::from_secs(seconds));
+    if let Some(pem) = private_ca {
+        let pem = pem.trim();
+        if pem.len() > 16 * 1024
+            || !pem.starts_with("-----BEGIN CERTIFICATE-----")
+            || !pem.ends_with("-----END CERTIFICATE-----")
+            || pem.matches("-----BEGIN ").count() != 1
+            || pem.matches("-----END ").count() != 1
+        {
+            return Err(Error::Invalid);
+        }
+        let mut certificates =
+            reqwest::Certificate::from_pem_bundle(pem.as_bytes()).map_err(|_| Error::Invalid)?;
+        let ca = certificates.pop().ok_or(Error::Invalid)?;
+        builder = builder
+            .tls_built_in_root_certs(false)
+            .add_root_certificate(ca);
+    }
+    builder.build().map_err(|_| Error::Invalid)
+}
+
 pub async fn router(store: Store, auth: Auth, path: PathBuf) -> Result<Router, Error> {
     let bytes = tokio::fs::read(&path)
         .await
@@ -481,14 +526,7 @@ pub async fn router(store: Store, auth: Auth, path: PathBuf) -> Result<Router, E
     if endpoint.query().is_some() || endpoint.path() == "/" {
         return Err(Error::Invalid);
     }
-    let client = reqwest::Client::builder()
-        .https_only(true)
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .timeout(std::time::Duration::from_secs(8))
-        .build()
-        .map_err(|_| Error::Unavailable)?;
+    let client = gateway_client(s.gateway_ca_pem.as_deref(), s.gateway_timeout_seconds)?;
     install(
         store,
         auth,
@@ -498,4 +536,31 @@ pub async fn router(store: Store, auth: Auth, path: PathBuf) -> Result<Router, E
         HttpsGateway { client, endpoint },
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gateway_budget_stays_inside_operation_deadline() {
+        assert_eq!(default_gateway_timeout(), 8);
+        for seconds in [0, 26, u64::MAX] {
+            assert!(matches!(gateway_client(None, seconds), Err(Error::Invalid)));
+        }
+        for seconds in [1, 8, 25] {
+            assert!(gateway_client(None, seconds).is_ok());
+        }
+    }
+
+    #[test]
+    fn private_gateway_trust_fails_closed() {
+        assert!(gateway_client(None, default_gateway_timeout()).is_ok());
+        let invalid = "-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----";
+        for pem in ["", "garbage", invalid, &format!("{invalid}\n{invalid}")] {
+            assert!(matches!(gateway_client(Some(pem), 8), Err(Error::Invalid)));
+        }
+        let null = serde_json::Value::Null;
+        assert!(private_ca(null).is_err());
+    }
 }

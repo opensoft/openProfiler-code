@@ -29,6 +29,14 @@ Run a single active writer and keep administrative database access separate.
 | `sources`                       | Map of approved source IDs to separately pinned secret names and versions from verified onboarding.                             |
 | `grants`                        | Entries contain `actor` with `subject` and `client_id` plus an explicit `permissions` list. No inherited status-manager rights. |
 | `gateway_url`                   | Dedicated HTTPS execution URL on the trusted server. Redirects, automatic retries and proxy discovery are disabled.             |
+| `gateway_timeout_seconds`       | Optional HTTP timeout from 1 through 25 seconds. The default is 8. The complete operation still has a 30-second deadline.       |
+| `gateway_ca_pem`                | Optional single PEM certificate for a private gateway CA. When set, the gateway trusts only this CA.                            |
+
+Keep the CA public certificate in the protected server policy. Never include
+its private key. Omit the field to use the standard public roots. The server
+rejects an empty, null, malformed or multi-certificate value. The dedicated
+trust setting applies only to gateway requests. Hostname checks remain active.
+Load a changed CA by replacing the reviewed policy and restarting the writer.
 
 Use [workload identity](https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview)
 with only the required [read](https://learn.microsoft.com/en-us/rest/api/keyvault/secrets/get-secret/get-secret?view=rest-keyvault-secrets-2025-07-01),
