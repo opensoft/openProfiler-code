@@ -56,19 +56,19 @@ impl Review {
                 || (self.identity_evidence_ref.is_some()
                     && self.ownership_evidence_ref.is_some()
                     && self.entitlement_evidence_ref.is_some()))
-            && match (self.decision.as_str(), self.reason_code.as_deref()) {
-                ("approved", None) => true,
-                (
-                    "rejected",
-                    Some(
-                        "identity_unverified"
-                        | "ownership_unverified"
-                        | "plan_unverified"
-                        | "other",
-                    ),
-                ) => true,
-                _ => false,
-            }
+            && matches!(
+                (self.decision.as_str(), self.reason_code.as_deref()),
+                ("approved", None)
+                    | (
+                        "rejected",
+                        Some(
+                            "identity_unverified"
+                                | "ownership_unverified"
+                                | "plan_unverified"
+                                | "other"
+                        )
+                    )
+            )
     }
 }
 
