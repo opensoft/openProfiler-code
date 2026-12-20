@@ -247,3 +247,5 @@ async fn publish(
 
 mod catalog_api;
 pub use catalog_api::{catalog_router, CatalogAuthority};
+
+pub mod broker;
