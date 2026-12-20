@@ -1,6 +1,6 @@
 [package]
 name = "opensoft-open-profiler"
-version = "0.3.0"
+version = "0.4.0"
 description = "A full LLM profile manager"
 edition.workspace = true
 license.workspace = true
