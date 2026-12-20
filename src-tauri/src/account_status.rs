@@ -773,38 +773,11 @@ pub(crate) async fn company_create_setup_request(
     submission: SetupSubmission,
 ) -> Result<SetupView, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<CompanyState>();
-        let config = state.config()?.ok_or("Company service is not configured")?;
-        if submission.provider != "zai"
-            || submission.account_mode != "standard_api"
-            || submission.environment != "qa"
-            || submission.intended_use != "omniroute_qa"
-            || !submission.declared_identity.contains('@')
-            || submission.declared_identity.len() > 256
-            || !submission
-                .declared_identity
-                .chars()
-                .all(|c| c.is_ascii_graphic())
-        {
-            return Err("Invalid setup request".into());
-        }
-        let (generation, token) = state.bearer(&config.company_id)?;
-        let response = client()?
-            .post(config.setup_url())
-            .bearer_auth(token)
-            .json(&submission)
-            .send()
-            .map_err(|_| "Setup request result is uncertain. Retry the same request")?;
-        state.verify_session(generation, response.status())?;
-        if !response.status().is_success() {
-            return Err("Setup request was not accepted. Check company access and retry".into());
-        }
-        let record: SetupRecord = decode(response)?;
-        state.verify_session(generation, StatusCode::OK)?;
-        if !valid_setup_record(&record, &config.company_id, &submission) {
-            return Err("Setup service returned a mismatched request".into());
-        }
-        Ok(record.into_view())
+        setup_request(
+            &app.state::<CompanyState>(),
+            submission,
+            SetupAction::Create,
+        )
     })
     .await
     .map_err(|_| "Setup request unavailable".to_string())?
@@ -816,27 +789,71 @@ pub(crate) async fn company_setup_request_status(
     submission: SetupSubmission,
 ) -> Result<SetupView, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<CompanyState>();
-        let config = state.config()?.ok_or("Company service is not configured")?;
-        let (generation, token) = state.bearer(&config.company_id)?;
-        let response = client()?
-            .get(format!("{}/{}", config.setup_url(), submission.request_id))
-            .bearer_auth(token)
-            .send()
-            .map_err(|_| "Setup request status is unavailable")?;
-        state.verify_session(generation, response.status())?;
-        if !response.status().is_success() {
-            return Err("Setup request status is unavailable".into());
-        }
-        let record: SetupRecord = decode(response)?;
-        state.verify_session(generation, StatusCode::OK)?;
-        if !valid_setup_record(&record, &config.company_id, &submission) {
-            return Err("Setup service returned a mismatched request".into());
-        }
-        Ok(record.into_view())
+        setup_request(
+            &app.state::<CompanyState>(),
+            submission,
+            SetupAction::Status,
+        )
     })
     .await
     .map_err(|_| "Setup request status unavailable".to_string())?
+}
+
+#[derive(Clone, Copy)]
+enum SetupAction {
+    Create,
+    Status,
+}
+
+fn setup_request(
+    state: &CompanyState,
+    submission: SetupSubmission,
+    action: SetupAction,
+) -> Result<SetupView, String> {
+    let config = state.config()?.ok_or("Company service is not configured")?;
+    if submission.provider != "zai"
+        || submission.account_mode != "standard_api"
+        || submission.environment != "qa"
+        || submission.intended_use != "omniroute_qa"
+        || !submission.declared_identity.contains('@')
+        || submission.declared_identity.len() > 256
+        || !submission
+            .declared_identity
+            .chars()
+            .all(|c| c.is_ascii_graphic())
+    {
+        return Err("Invalid setup request".into());
+    }
+    let (generation, token) = state.bearer(&config.company_id)?;
+    let client = client()?;
+    let request = match action {
+        SetupAction::Create => client.post(config.setup_url()).json(&submission),
+        SetupAction::Status => {
+            client.get(format!("{}/{}", config.setup_url(), submission.request_id))
+        }
+    };
+    let failed = match action {
+        SetupAction::Create => "Setup request result is uncertain. Retry the same request",
+        SetupAction::Status => "Setup request status is unavailable",
+    };
+    let response = request
+        .bearer_auth(token)
+        .send()
+        .map_err(|_| failed.to_string())?;
+    state.verify_session(generation, response.status())?;
+    if !response.status().is_success() {
+        return Err(match action {
+            SetupAction::Create => "Setup request was not accepted. Check company access and retry",
+            SetupAction::Status => "Setup request status is unavailable",
+        }
+        .into());
+    }
+    let record: SetupRecord = decode(response)?;
+    state.verify_session(generation, StatusCode::OK)?;
+    if !valid_setup_record(&record, &config.company_id, &submission) {
+        return Err("Setup service returned a mismatched request".into());
+    }
+    Ok(record.into_view())
 }
 
 #[tauri::command]
