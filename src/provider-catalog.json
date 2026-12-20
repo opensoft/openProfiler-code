@@ -1,0 +1,76 @@
+{
+  "providers": [
+    {
+      "id": "zai",
+      "name": "Z.ai",
+      "models": "GLM",
+      "actions": {
+        "signup": "https://z.ai/model-api",
+        "keys": "https://z.ai/manage-apikey/apikey-list",
+        "coding": "https://docs.z.ai/devpack/quick-start"
+      }
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "models": "GPT",
+      "actions": {
+        "guide": "https://developers.openai.com/api/docs/quickstart"
+      }
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "models": "Claude",
+      "actions": { "guide": "https://platform.claude.com/docs/en/get-api-key" }
+    },
+    {
+      "id": "google",
+      "name": "Google",
+      "models": "Gemini",
+      "actions": {
+        "guide": "https://ai.google.dev/gemini-api/docs/get-started"
+      }
+    },
+    {
+      "id": "xai",
+      "name": "xAI",
+      "models": "Grok",
+      "actions": { "guide": "https://docs.grok.com/overview" }
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "models": "DeepSeek",
+      "actions": { "guide": "https://api-docs.deepseek.com/" }
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral",
+      "models": "Mistral",
+      "actions": {
+        "guide": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key"
+      }
+    },
+    {
+      "id": "qwen",
+      "name": "Alibaba",
+      "models": "Qwen",
+      "actions": {
+        "guide": "https://help.aliyun.com/en/model-studio/get-api-key"
+      }
+    },
+    {
+      "id": "kimi",
+      "name": "Moonshot",
+      "models": "Kimi",
+      "actions": { "guide": "https://platform.kimi.ai/docs/get-your-api-key" }
+    },
+    {
+      "id": "cohere",
+      "name": "Cohere",
+      "models": "Command",
+      "actions": { "guide": "https://docs.cohere.com/docs/welcome" }
+    }
+  ]
+}

@@ -16,6 +16,7 @@ use tauri::{Manager, State};
 
 mod account_status;
 use account_status::CompanyState;
+mod provider_setup;
 #[cfg(windows)]
 use std::env;
 #[cfg(windows)]
@@ -327,6 +328,7 @@ pub fn run() {
             account_status::company_reopen_sign_in,
             account_status::company_select,
             account_status::company_sign_out,
+            provider_setup::open_provider_setup,
             activate_profile,
             activate_codex_desktop_profile,
             rollback_codex_desktop_profile,

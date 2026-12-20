@@ -277,6 +277,7 @@ describe("company accounts", () => {
   );
 
   it("drops a late inventory response after the operator switches companies", async () => {
+    const onCompanyViewChanged = vi.fn();
     let resolveOld: (value: CompanyView) => void = () => undefined;
     let oldRefresh = 0;
     let second = false;
@@ -299,9 +300,16 @@ describe("company accounts", () => {
       });
     });
     await act(async () =>
-      root.render(<CompanyAccounts profiles={[]} desktopActivePaths={[]} />),
+      root.render(
+        <CompanyAccounts
+          profiles={[]}
+          desktopActivePaths={[]}
+          onCompanyViewChanged={onCompanyViewChanged}
+        />,
+      ),
     );
     await act(async () => button("Refresh status").click());
+    const beforeSwitch = onCompanyViewChanged.mock.calls.length;
     const select = container.querySelector("select");
     if (!select) throw new Error("Missing company selector");
     await act(async () => {
@@ -309,8 +317,64 @@ describe("company accounts", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(async () => resolveOld(inventory("paused")));
+    expect(onCompanyViewChanged.mock.calls.length).toBeGreaterThan(
+      beforeSwitch,
+    );
     expect(container.textContent).toContain(
       "Company accounts · fixture-second",
+    );
+    expect(container.textContent).not.toContain("Fixture account");
+  });
+
+  it("notifies the setup panel on sign-out and clears status after an external expiry", async () => {
+    const changed = vi.fn();
+    native.mockResolvedValueOnce(inventory("active"));
+    await act(async () =>
+      root.render(
+        <CompanyAccounts
+          profiles={[]}
+          desktopActivePaths={[]}
+          onCompanyViewChanged={changed}
+          refreshEpoch={0}
+        />,
+      ),
+    );
+    const beforeSignOut = changed.mock.calls.length;
+    native.mockResolvedValueOnce(undefined).mockResolvedValueOnce({
+      ...inventory("active"),
+      signed_in: false,
+      accounts: [],
+    });
+    await act(async () => button("Sign out").click());
+    expect(changed.mock.calls.length).toBeGreaterThan(beforeSignOut);
+    expect(container.textContent).not.toContain("Fixture account");
+
+    native.mockResolvedValueOnce(inventory("active"));
+    await act(async () =>
+      root.render(
+        <CompanyAccounts
+          profiles={[]}
+          desktopActivePaths={[]}
+          onCompanyViewChanged={changed}
+          refreshEpoch={1}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("Fixture account");
+    native.mockResolvedValueOnce({
+      ...inventory("active"),
+      signed_in: false,
+      accounts: [],
+    });
+    await act(async () =>
+      root.render(
+        <CompanyAccounts
+          profiles={[]}
+          desktopActivePaths={[]}
+          onCompanyViewChanged={changed}
+          refreshEpoch={2}
+        />,
+      ),
     );
     expect(container.textContent).not.toContain("Fixture account");
   });
