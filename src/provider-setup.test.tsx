@@ -102,6 +102,63 @@ it("reads a published Z.ai status without claiming browser sign-in activated it"
   expect(native).toHaveBeenCalledWith("company_accounts");
 });
 
+it("retries a Z.ai setup request with the same ID after an uncertain response", async () => {
+  let attempts = 0;
+  native.mockImplementation((command: string) => {
+    if (command === "company_accounts")
+      return Promise.resolve({
+        company_id: "opensoft-qa",
+        companies: ["opensoft-qa"],
+        signed_in: true,
+        session_generation: 2,
+        bindings: [],
+        accounts: [],
+      });
+    if (command === "company_create_setup_request") {
+      attempts++;
+      if (attempts === 1) return Promise.reject("response lost");
+      return Promise.resolve({
+        revision: 1,
+        state: "pending",
+        reason_code: null,
+      });
+    }
+    return Promise.resolve(undefined);
+  });
+  await act(async () => root.render(<ProviderSetup />));
+  await act(async () => button("Choose provider").click());
+  await act(async () => button("Check company accounts").click());
+  const email = container.querySelector(
+    'input[type="email"]',
+  ) as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(email, "qa@example.invalid");
+    email.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Request review").click());
+  expect(container.textContent).toContain("response lost");
+  await act(async () => root.render(<ProviderSetup companyEpoch={1} />));
+  await act(async () => button("Check company accounts").click());
+  await act(async () => button("Retry same request").click());
+  const calls = native.mock.calls.filter(
+    ([command]) => command === "company_create_setup_request",
+  );
+  expect(calls).toHaveLength(2);
+  expect(calls[0][1]).toEqual(calls[1][1]);
+  expect(calls[0][1].submission).toMatchObject({
+    provider: "zai",
+    account_mode: "standard_api",
+    declared_identity: "qa@example.invalid",
+    environment: "qa",
+    intended_use: "omniroute_qa",
+  });
+  expect(container.textContent).toContain("Request pending");
+  expect(container.textContent).toContain("cannot start a model call");
+});
+
 it("clears an old company result and discards a late readback on identity change", async () => {
   let resolve!: (value: unknown) => void;
   native.mockImplementation(

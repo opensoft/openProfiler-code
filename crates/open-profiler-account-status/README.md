@@ -16,6 +16,14 @@ Terminate HTTPS on the deployment's ingress and keep the container listener on t
 | `STATUS_IDENTITY_FILE` | Mounted JSON containing `issuer`, `audience`, `jwks_url`, and `publishers`, a company-to-principals map. Principals have `subject` and `client_id`.                   |
 | `/readyz`              | Returns 204 for a reachable writer after migrations and startup.                                                                                                      |
 
+The optional `setup_reviewers` field in `STATUS_IDENTITY_FILE` maps a
+company to explicit reviewer principals. A reviewer must also be a current
+member of that company's binding projection and cannot approve their own
+request. The first setup request API accepts only Z.ai Standard API for QA
+OmniRoute. It stores declared account email and opaque evidence references,
+never a key, and does not modify the account projection or vault. See the
+[setup request contract](https://github.com/opensoft/openProfiler-spec/blob/main/specs/008-provider-account-setup/contracts/setup-request-v1.md).
+
 Publish each company's complete, short-lived binding projection with
 `PUT /v1/control/companies/{company_id}/binding-projection` using a configured
 publisher's bearer token. The document includes a monotonic positive `generation`,

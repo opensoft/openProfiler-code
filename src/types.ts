@@ -59,6 +59,7 @@ export interface CompanyView {
   company_id: string | null;
   companies: string[];
   signed_in: boolean;
+  session_generation?: number;
   accounts: CompanyAccount[];
   bindings: { provider: Provider; path: string; account_ref: string }[];
 }

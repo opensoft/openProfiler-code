@@ -97,7 +97,7 @@ fn projection(generation: i64, assigned: bool) -> Value {
     json!({"generation":generation,"expires_at":model::now()+3600,
         "accounts":[{"account":account("A"),"display_name":"Company account A"},
                    {"account":account("a"),"display_name":"A distinct account"}],
-        "members":(["operator","desktop2","hermes","factory1","factory2","empty","mixed"].map(principal)),
+        "members":(["operator","desktop2","hermes","factory1","factory2","empty","mixed","requester","reviewer"].map(principal)),
         "grants":grants})
 }
 
@@ -128,7 +128,8 @@ async fn status_fixture(engine:Engine,db_url:&str,company:&str,https:bool)->(Sto
     let auth = Auth::connect(
         serde_json::from_value::<IdentityConfig>(json!({
             "issuer":issuer, "audience":"openprofiler", "jwks_url":format!("{local}/jwks"),
-            "publishers":{(company):[principal("publisher")]}
+            "publishers":{(company):[principal("publisher")]},
+            "setup_reviewers":{(company):[principal("reviewer")]}
         }))
         .unwrap(),
         true,

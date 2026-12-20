@@ -38,6 +38,8 @@ pub enum Fault {
     Conflict,
     #[error("projection revision conflict")]
     ProjectionConflict,
+    #[error("setup request revision conflict")]
+    SetupStale,
     #[error("authority unavailable")]
     Unavailable,
 }
@@ -570,6 +572,8 @@ impl Store {
         })
     }
 }
+
+pub mod setup;
 
 fn snapshot_value(row: &AnyRow) -> Result<String, Fault> {
     if let Ok(value) = row.try_get::<String, _>("snapshot") {

@@ -42,6 +42,18 @@ pub fn router(store: Store, auth: Auth) -> Router {
             "/v1/control/companies/{company}/binding-projection",
             put(publish),
         )
+        .route(
+            "/v1/companies/{company}/setup-requests",
+            post(setup_api::create),
+        )
+        .route(
+            "/v1/companies/{company}/setup-requests/{request_id}",
+            get(setup_api::detail),
+        )
+        .route(
+            "/v1/companies/{company}/setup-requests/{request_id}/review",
+            put(setup_api::review),
+        )
         .layer(DefaultBodyLimit::max(4 * 1024 * 1024))
         .layer(axum::middleware::map_response(
             |mut response: Response| async move {
@@ -80,6 +92,7 @@ impl IntoResponse for Error {
                 Fault::ProjectionConflict => {
                     (StatusCode::CONFLICT, "projection_revision_conflict", None)
                 }
+                Fault::SetupStale => (StatusCode::CONFLICT, "setup_revision_conflict", None),
                 Fault::Unavailable => (
                     StatusCode::SERVICE_UNAVAILABLE,
                     "authority_unavailable",
@@ -249,3 +262,4 @@ mod catalog_api;
 pub use catalog_api::{catalog_router, CatalogAuthority};
 
 pub mod broker;
+mod setup_api;

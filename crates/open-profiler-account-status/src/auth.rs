@@ -18,6 +18,8 @@ pub struct IdentityConfig {
     pub audience: String,
     pub jwks_url: String,
     pub publishers: BTreeMap<String, Vec<Principal>>,
+    #[serde(default)]
+    pub setup_reviewers: BTreeMap<String, Vec<Principal>>,
 }
 
 #[derive(Clone)]
@@ -74,6 +76,9 @@ impl Auth {
         if (issuer.origin() != jwks.origin() && !local_keys)
             || config.audience.is_empty()
             || !config.publishers.iter().all(|(company, entries)| {
+                model::key(company) && entries.iter().all(Principal::valid)
+            })
+            || !config.setup_reviewers.iter().all(|(company, entries)| {
                 model::key(company) && entries.iter().all(Principal::valid)
             })
         {
@@ -214,6 +219,13 @@ impl Auth {
             .get(company)
             .is_some_and(|p| p.contains(principal))
     }
+
+    pub fn may_review_setup(&self, company: &str, principal: &Principal) -> bool {
+        self.config
+            .setup_reviewers
+            .get(company)
+            .is_some_and(|p| p.contains(principal))
+    }
 }
 
 #[cfg(test)]
@@ -244,6 +256,7 @@ mod tests {
                 audience: "openprofiler".into(),
                 jwks_url: jwks_url.clone(),
                 publishers: BTreeMap::new(),
+                setup_reviewers: BTreeMap::new(),
             }),
             keys: Arc::new(RwLock::new((Instant::now() + JWKS_TTL, keys))),
             client: Client::new(),
