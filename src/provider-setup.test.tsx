@@ -74,6 +74,46 @@ it.each([
   });
 });
 
+it("shows an existing Codex subscription under OpenAI without offering an API route", async () => {
+  native.mockResolvedValue({
+    company_id: "opensoft-qa",
+    companies: ["opensoft-qa"],
+    signed_in: true,
+    bindings: [],
+    accounts: [
+      {
+        company_id: "opensoft-qa",
+        provider: "codex",
+        account_ref: "qa-codex-undo-01",
+        display_name: "QA Codex max002",
+        status: "active",
+        revision: "20",
+        can_manage: false,
+      },
+    ],
+  });
+  await act(async () => root.render(<ProviderSetup />));
+  await act(async () => button("Choose provider").click());
+  const openai = Array.from(container.querySelectorAll("button")).find((item) =>
+    item.textContent?.startsWith("OpenAI"),
+  );
+  if (!openai) throw new Error("Missing OpenAI provider");
+  await act(async () => openai.click());
+  await act(async () => button("Check company accounts").click());
+  expect(container.textContent).toContain("Company Codex subscription status");
+  expect(container.textContent).toContain("QA Codex max002 · active");
+  expect(container.textContent).toContain(
+    "does not create an OpenAI Platform API connection",
+  );
+  expect(container.textContent).not.toContain("Request review");
+  expect(native).toHaveBeenCalledWith("company_accounts");
+  expect(
+    native.mock.calls.some(
+      ([command]) => command === "company_create_setup_request",
+    ),
+  ).toBe(false);
+});
+
 it("reads a published Z.ai status without claiming browser sign-in activated it", async () => {
   native.mockResolvedValue({
     company_id: "opensoft-qa",
