@@ -681,6 +681,19 @@ pub(crate) struct SetupSubmission {
     intended_use: String,
 }
 
+impl SetupSubmission {
+    fn valid(&self) -> bool {
+        !self.request_id.is_nil()
+            && opensoft_open_profiler_catalog::setup::valid_claim(
+                &self.provider,
+                &self.account_mode,
+                &self.environment,
+                &self.intended_use,
+                &self.declared_identity,
+            )
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SetupRecord {
@@ -771,11 +784,15 @@ fn valid_setup_record(record: &SetupRecord, company: &str, request: &SetupSubmis
 pub(crate) async fn company_create_setup_request(
     app: tauri::AppHandle,
     submission: SetupSubmission,
+    company_id: String,
+    session_generation: u64,
 ) -> Result<SetupView, String> {
     tauri::async_runtime::spawn_blocking(move || {
         setup_request(
             &app.state::<CompanyState>(),
             submission,
+            company_id,
+            session_generation,
             SetupAction::Create,
         )
     })
@@ -787,11 +804,15 @@ pub(crate) async fn company_create_setup_request(
 pub(crate) async fn company_setup_request_status(
     app: tauri::AppHandle,
     submission: SetupSubmission,
+    company_id: String,
+    session_generation: u64,
 ) -> Result<SetupView, String> {
     tauri::async_runtime::spawn_blocking(move || {
         setup_request(
             &app.state::<CompanyState>(),
             submission,
+            company_id,
+            session_generation,
             SetupAction::Status,
         )
     })
@@ -808,23 +829,18 @@ enum SetupAction {
 fn setup_request(
     state: &CompanyState,
     submission: SetupSubmission,
+    company_id: String,
+    session_generation: u64,
     action: SetupAction,
 ) -> Result<SetupView, String> {
     let config = state.config()?.ok_or("Company service is not configured")?;
-    if submission.provider != "zai"
-        || submission.account_mode != "standard_api"
-        || submission.environment != "qa"
-        || submission.intended_use != "omniroute_qa"
-        || !submission.declared_identity.contains('@')
-        || submission.declared_identity.len() > 256
-        || !submission
-            .declared_identity
-            .chars()
-            .all(|c| c.is_ascii_graphic())
-    {
+    if !submission.valid() {
         return Err("Invalid setup request".into());
     }
     let (generation, token) = state.bearer(&config.company_id)?;
+    if config.company_id != company_id || generation != session_generation {
+        return Err("Company sign-in changed. Check company accounts again".into());
+    }
     let client = client()?;
     let request = match action {
         SetupAction::Create => client.post(config.setup_url()).json(&submission),

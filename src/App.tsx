@@ -539,6 +539,7 @@ export default function App() {
       />
 
       <ProviderSetup
+        profiles={inventory?.profiles ?? []}
         companyEpoch={companyEpoch}
         onStatusCheckFailed={refreshCompanyAfterSetupError}
       />

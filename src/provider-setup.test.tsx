@@ -85,6 +85,90 @@ it.each([
   });
 });
 
+async function enterEmail() {
+  const email = container.querySelector(
+    'input[type="email"]',
+  ) as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(email, "qa@example.invalid");
+    email.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("enrolls only the selected company Codex login and clears stale results", async () => {
+  let company = "company-a";
+  native.mockImplementation(async (name: string) => {
+    if (name === "company_accounts")
+      return {
+        ...signedInView([]),
+        company_id: company,
+        session_generation: 1,
+      };
+    return { state: "pending", revision: 1, reason_code: null };
+  });
+  const profile = {
+    name: "dev",
+    family: "work",
+    email: "qa@example.invalid",
+    aliases: [],
+    profilePath: "work/dev",
+    status: "planned",
+    configured: true,
+    credentialPresent: true,
+    active: false,
+    source: "manifest" as const,
+  };
+  await act(async () =>
+    root.render(
+      <ProviderSetup
+        profiles={[
+          { ...profile, provider: "codex" },
+          { ...profile, provider: "claude", email: "other@example.invalid" },
+          {
+            ...profile,
+            provider: "codex",
+            family: "personal",
+            email: "private@example.invalid",
+          },
+        ]}
+      />,
+    ),
+  );
+  await act(async () => button("Choose provider").click());
+  await act(async () => button("OpenAIGPTCodex subscriptions").click());
+  expect(container.querySelector('input[type="email"]')).toBeNull();
+  await act(async () => button("Check company accounts").click());
+  expect(
+    Array.from(container.querySelectorAll("datalist option"), (o) =>
+      o.getAttribute("value"),
+    ),
+  ).toEqual(["qa@example.invalid"]);
+  await enterEmail();
+  await act(async () => button("Request Codex enrollment").click());
+  expect(native).toHaveBeenLastCalledWith("company_create_setup_request", {
+    submission: {
+      request_id: expect.any(String),
+      provider: "codex",
+      declared_identity: "qa@example.invalid",
+      account_mode: "subscription",
+      environment: "qa",
+      intended_use: "desktop",
+    },
+    companyId: company,
+    sessionGeneration: 1,
+  });
+  expect(container.textContent).toContain("Request pending");
+  company = "company-b";
+  await act(async () => button("Check company accounts").click());
+  expect(container.textContent).not.toContain("Request pending");
+  expect(
+    container.querySelector<HTMLInputElement>('input[type="email"]')?.value,
+  ).toBe("");
+});
+
 it("shows an existing Codex subscription under OpenAI without offering an API route", async () => {
   native.mockResolvedValue(
     signedInView([
@@ -171,16 +255,7 @@ it("retries a Z.ai setup request with the same ID after an uncertain response", 
   await act(async () => root.render(<ProviderSetup />));
   await act(async () => button("Choose provider").click());
   await act(async () => button("Check company accounts").click());
-  const email = container.querySelector(
-    'input[type="email"]',
-  ) as HTMLInputElement;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )?.set?.call(email, "qa@example.invalid");
-    email.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await enterEmail();
   await act(async () => button("Request review").click());
   expect(container.textContent).toContain("response lost");
   await act(async () => root.render(<ProviderSetup companyEpoch={1} />));
