@@ -20,6 +20,8 @@ pub struct IdentityConfig {
     pub publishers: BTreeMap<String, Vec<Principal>>,
     #[serde(default)]
     pub setup_reviewers: BTreeMap<String, Vec<Principal>>,
+    #[serde(default)]
+    pub access_reviewers: BTreeMap<String, Vec<Principal>>,
 }
 
 #[derive(Clone)]
@@ -78,9 +80,13 @@ impl Auth {
             || !config.publishers.iter().all(|(company, entries)| {
                 model::key(company) && entries.iter().all(Principal::valid)
             })
-            || !config.setup_reviewers.iter().all(|(company, entries)| {
-                model::key(company) && entries.iter().all(Principal::valid)
-            })
+            || !config
+                .setup_reviewers
+                .iter()
+                .chain(&config.access_reviewers)
+                .all(|(company, entries)| {
+                    model::key(company) && entries.iter().all(Principal::valid)
+                })
         {
             return Err("invalid identity configuration");
         }
@@ -220,6 +226,13 @@ impl Auth {
             .is_some_and(|p| p.contains(principal))
     }
 
+    pub fn may_review_access(&self, company: &str, principal: &Principal) -> bool {
+        self.config
+            .access_reviewers
+            .get(company)
+            .is_some_and(|p| p.contains(principal))
+    }
+
     pub fn may_review_setup(&self, company: &str, principal: &Principal) -> bool {
         self.config
             .setup_reviewers
@@ -257,6 +270,7 @@ mod tests {
                 jwks_url: jwks_url.clone(),
                 publishers: BTreeMap::new(),
                 setup_reviewers: BTreeMap::new(),
+                access_reviewers: BTreeMap::new(),
             }),
             keys: Arc::new(RwLock::new((Instant::now() + JWKS_TTL, keys))),
             client: Client::new(),

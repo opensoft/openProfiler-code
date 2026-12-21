@@ -70,6 +70,7 @@ struct Session {
     sign_in_url: Option<Url>,
 }
 
+pub(crate) mod access;
 pub(crate) mod catalog;
 
 pub(crate) struct CompanyState {

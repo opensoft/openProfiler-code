@@ -1,0 +1,150 @@
+.company-accounts {
+  grid-template-columns: minmax(0, 1fr);
+}
+.access {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px 0;
+  border-block: 1px solid #2b475c;
+  color: #eaf4fb;
+  font-size: 0.92rem;
+}
+.access-top,
+.access-buttons,
+.access-pending {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.access-top {
+  justify-content: space-between;
+}
+.access h3 {
+  font-size: 1.1rem;
+  margin: 0 0 2px;
+  overflow-wrap: anywhere;
+}
+.access input {
+  border: 1px solid #527187;
+  border-radius: 7px;
+  max-width: 100%;
+  background: #081824;
+  color: #ecf9ff;
+  padding: 10px 12px;
+  font: inherit;
+}
+.access input::placeholder {
+  color: #a9c2d4;
+}
+.access-scroll {
+  overflow: auto;
+  max-height: 25rem;
+  border: 1px solid #325169;
+  border-radius: 10px;
+  isolation: isolate;
+}
+.access table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  text-align: left;
+}
+.access td,
+.access th {
+  padding: 11px;
+  border-bottom: 1px solid #274457;
+  min-width: 9rem;
+  max-width: 19rem;
+  overflow-wrap: anywhere;
+}
+.access th {
+  background: #10293b;
+}
+.access thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #19384c;
+  color: #cce7fa;
+}
+.access tr th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 11rem;
+}
+.access thead th:first-child {
+  z-index: 3;
+}
+.access tr:hover td {
+  background: #102d41;
+}
+.access td .button {
+  min-width: 7.8rem;
+}
+.access small {
+  display: block;
+  color: #aac4d6;
+  font-weight: 400;
+  margin-top: 4px;
+}
+.access .button[aria-pressed="true"],
+.access .access-pending button {
+  background: #12443e;
+  border-color: #63d6ba;
+  color: #cbfff0;
+}
+.access-editor {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  background: #102b3d;
+  border-radius: 10px;
+  padding: 16px;
+  scroll-margin: 16px;
+  overflow-wrap: anywhere;
+}
+.access-editor .access-top {
+  width: 100%;
+}
+.access .button.withdraw {
+  border-color: #bd746d;
+  background: #4b2629;
+  color: #ffe4df;
+}
+.access summary {
+  cursor: pointer;
+  color: #b6d8f1;
+  font-weight: 600;
+}
+.access ol {
+  padding-left: 22px;
+}
+.access li {
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+.access :is(input, summary, .access-scroll, .access-editor):focus-visible {
+  outline: 2px solid #65e6c4;
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  .access tr th:first-child {
+    position: static;
+    min-width: 8rem;
+  }
+  .access thead th:first-child {
+    position: sticky;
+    left: auto;
+  }
+  .access td,
+  .access th {
+    padding: 8px;
+  }
+  .access-editor {
+    padding: 10px;
+  }
+}

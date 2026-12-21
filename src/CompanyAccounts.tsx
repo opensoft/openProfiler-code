@@ -1,3 +1,4 @@
+import { CompanyAccess } from "./CompanyAccess";
 import { CompanyProfiles } from "./CompanyProfiles";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -315,6 +316,18 @@ export function CompanyAccounts({
       </div>
       {signingIn ? (
         <p role="status">Waiting for sign-in in your browser.</p>
+      ) : null}
+      {view?.signed_in && checked && !busy && !error ? (
+        <CompanyAccess
+          key={
+            view.company_id +
+            "/" +
+            view.session_generation +
+            "/" +
+            checked.getTime()
+          }
+          view={view}
+        />
       ) : null}
       {view?.catalog_enabled && view.company_id && !busy && !error ? (
         <CompanyProfiles key={view.company_id} company={view.company_id} />
