@@ -83,7 +83,11 @@ def check_subscription(folder, email, plan):
             if account.get("type") != "chatgpt" or account.get("email") != email:
                 raise EnrollmentError("expected ChatGPT login required")
             usage = _rpc(child, 3, "account/rateLimits/read", {}).get("rateLimits") or {}
-            plans = {"business": ("team", "business"), "pro": ("pro",), "plus": ("plus",)}
+            plans = {
+                "business": ("team", "business", "self_serve_business_prolite"),
+                "pro": ("pro",),
+                "plus": ("plus",),
+            }
             if (account.get("planType") not in plans.get(plan, ())
                     or usage.get("planType") != account["planType"]
                     or not (usage.get("primary") or usage.get("secondary"))):

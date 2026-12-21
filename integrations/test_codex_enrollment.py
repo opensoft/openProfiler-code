@@ -80,6 +80,10 @@ class CodexTests(unittest.TestCase):
             rpc.side_effect = [None, None, {"account": account}, {"rateLimits": limits}]
             with self.assertRaises(enrollment.EnrollmentError):
                 enrollment.check_subscription(Path("/fixture"), user["email"], "business")
+        variant = "self_serve_business_prolite"
+        rpc.side_effect = [None, None, {"account": dict(user, planType=variant)},
+                           {"rateLimits": dict(usage, planType=variant)}]
+        enrollment.check_subscription(Path("/fixture"), user["email"], "business")
         self.assertEqual(popen.call_args.kwargs["env"]["CODEX_HOME"], "/fixture")
         self.assertNotIn("OPENAI_API_KEY", popen.call_args.kwargs["env"])
 
