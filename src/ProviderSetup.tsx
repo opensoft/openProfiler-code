@@ -21,6 +21,12 @@ type SetupRecord = {
   reason_code: string | null;
 };
 
+function providerStage(id: string): string {
+  if (id === "zai") return "QA review request";
+  if (id === "openai") return "Codex status";
+  return "Guide only";
+}
+
 export function ProviderSetup({
   companyEpoch = 0,
   onStatusCheckFailed,
@@ -204,13 +210,7 @@ export function ProviderSetup({
               >
                 <strong>{item.name}</strong>
                 <span>{item.models}</span>
-                <span>
-                  {item.id === "zai"
-                    ? "QA review request"
-                    : item.id === "openai"
-                      ? "Codex status"
-                      : "Guide only"}
-                </span>
+                <span>{providerStage(item.id)}</span>
               </button>
             ))}
           </div>

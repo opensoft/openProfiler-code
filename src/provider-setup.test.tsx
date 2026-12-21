@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProviderSetup } from "./ProviderSetup";
+import type { CompanyAccount, CompanyView } from "./types";
 
 const { native } = vi.hoisted(() => ({ native: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native }));
@@ -16,6 +17,16 @@ function button(text: string): HTMLButtonElement {
   );
   if (!found) throw new Error(`Missing button: ${text}`);
   return found;
+}
+
+function signedInView(accounts: CompanyAccount[]): CompanyView {
+  return {
+    company_id: "opensoft-qa",
+    companies: ["opensoft-qa"],
+    signed_in: true,
+    bindings: [],
+    accounts,
+  };
 }
 
 beforeEach(() => {
@@ -75,12 +86,8 @@ it.each([
 });
 
 it("shows an existing Codex subscription under OpenAI without offering an API route", async () => {
-  native.mockResolvedValue({
-    company_id: "opensoft-qa",
-    companies: ["opensoft-qa"],
-    signed_in: true,
-    bindings: [],
-    accounts: [
+  native.mockResolvedValue(
+    signedInView([
       {
         company_id: "opensoft-qa",
         provider: "codex",
@@ -90,8 +97,8 @@ it("shows an existing Codex subscription under OpenAI without offering an API ro
         revision: "20",
         can_manage: false,
       },
-    ],
-  });
+    ]),
+  );
   await act(async () => root.render(<ProviderSetup />));
   await act(async () => button("Choose provider").click());
   const openai = Array.from(container.querySelectorAll("button")).find((item) =>
@@ -115,12 +122,8 @@ it("shows an existing Codex subscription under OpenAI without offering an API ro
 });
 
 it("reads a published Z.ai status without claiming browser sign-in activated it", async () => {
-  native.mockResolvedValue({
-    company_id: "opensoft-qa",
-    companies: ["opensoft-qa"],
-    signed_in: true,
-    bindings: [],
-    accounts: [
+  native.mockResolvedValue(
+    signedInView([
       {
         company_id: "opensoft-qa",
         provider: "zai",
@@ -130,8 +133,8 @@ it("reads a published Z.ai status without claiming browser sign-in activated it"
         revision: "2",
         can_manage: false,
       },
-    ],
-  });
+    ]),
+  );
   await act(async () => root.render(<ProviderSetup />));
   await act(async () => button("Choose provider").click());
   await act(async () => button("Check company accounts").click());
