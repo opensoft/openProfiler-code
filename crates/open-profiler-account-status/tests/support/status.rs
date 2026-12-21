@@ -129,7 +129,8 @@ async fn status_fixture(engine:Engine,db_url:&str,company:&str,https:bool)->(Sto
         serde_json::from_value::<IdentityConfig>(json!({
             "issuer":issuer, "audience":"openprofiler", "jwks_url":format!("{local}/jwks"),
             "publishers":{(company):[principal("publisher")]},
-            "setup_reviewers":{(company):[principal("reviewer")]}
+            "setup_reviewers":{(company):[principal("reviewer")]},
+            "access_reviewers":{(company):[principal("operator"),principal("mixed")]}
         }))
         .unwrap(),
         true,

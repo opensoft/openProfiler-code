@@ -25,6 +25,10 @@ struct App {
 pub fn router(store: Store, auth: Auth) -> Router {
     Router::new()
         .route("/readyz", get(ready))
+        .route(
+            "/v1/companies/{company}/access",
+            get(access_api::list).post(access_api::apply),
+        )
         .route("/v1/companies/{company}/accounts", get(list))
         .route(
             "/v1/companies/{company}/accounts/{provider}/{account}",
@@ -92,6 +96,7 @@ impl IntoResponse for Error {
                 Fault::ProjectionConflict => {
                     (StatusCode::CONFLICT, "projection_revision_conflict", None)
                 }
+                Fault::AccessStale => (StatusCode::CONFLICT, "access_revision_conflict", None),
                 Fault::SetupStale => (StatusCode::CONFLICT, "setup_revision_conflict", None),
                 Fault::Unavailable => (
                     StatusCode::SERVICE_UNAVAILABLE,
@@ -261,5 +266,6 @@ async fn publish(
 mod catalog_api;
 pub use catalog_api::{catalog_router, CatalogAuthority};
 
+mod access_api;
 pub mod broker;
 mod setup_api;

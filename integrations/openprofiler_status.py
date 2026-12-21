@@ -77,6 +77,11 @@ class AccountStatusClient:
             f"{self.origin.rstrip('/')}/v1/companies/{self.company_id}"
             f"/accounts/{self.provider}/{self.account_ref}"
         )
+        if operation is not None:
+            url += "/admissions"
+        return self._exchange(url, operation, 16 * 1024)
+
+    def _exchange(self, url, operation, limit):
         try:
             with Path(self.token_file).open("rb") as stream:
                 token = stream.read(16 * 1024 + 1).strip()
@@ -85,13 +90,12 @@ class AccountStatusClient:
             headers = {"Authorization": f"Bearer {token.decode('ascii')}", "Accept": "application/json"}
             content = None
             if operation is not None:
-                url += "/admissions"
                 headers["Content-Type"] = "application/json"
                 content = json.dumps(operation).encode()
             issued = time.monotonic()
             with request.build_opener(_NoRedirect).open(request.Request(url, content, headers), timeout=4) as response:
-                payload = response.read(16 * 1024 + 1)
-            if len(payload) > 16 * 1024 or time.monotonic() - issued > 4:
+                payload = response.read(limit + 1)
+            if len(payload) > limit or time.monotonic() - issued > 4:
                 raise AccountStatusError("account_status_unavailable")
             return json.loads(payload)
         except error.HTTPError as exc:
@@ -101,6 +105,31 @@ class AccountStatusClient:
             if isinstance(exc, AccountStatusError):
                 raise
             raise AccountStatusError("account_status_unavailable") from None
+
+    def request_access(self, level, purpose, hours):
+        """Explicit workload request only. Never called automatically by admit."""
+        if (level not in ("read", "use") or purpose not in ("planning", "job", "turn", "validation")
+                or type(hours) is not int or not 1 <= hours <= 720):
+            raise AccountStatusError("invalid_access_request")
+        url = f"{self.origin.rstrip('/')}/v1/companies/{self.company_id}/access"
+        limit = 256 * 1024
+        matrix = self._exchange(url, None, limit)
+        if (not isinstance(matrix, dict) or matrix.get("company_id") != self.company_id
+                or not _key(matrix.get("revision")) or not _key(matrix.get("actor"))):
+            raise AccountStatusError("invalid_access_response")
+        account = {"provider": self.provider, "account_ref": self.account_ref}
+        operation = {"operation_id": str(uuid4()), "revision": matrix["revision"],
+                     "target": matrix["actor"], "account": account,
+                     "change": {"kind": "request", "level": level, "purpose": purpose, "hours": hours}}
+        result = self._exchange(url, operation, limit)
+        if (isinstance(result, dict) and result.get("company_id") == self.company_id
+                and result.get("actor") == matrix["actor"] and isinstance(result.get("cells"), list)):
+            for cell in result["cells"]:
+                if (isinstance(cell, dict) and cell.get("account") == account
+                        and cell.get("target") == matrix["actor"] and isinstance(cell.get("pending"), dict)
+                        and cell["pending"].get("id") == operation["operation_id"]):
+                    return operation["operation_id"]
+        raise AccountStatusError("invalid_access_response")
 
     def _parse_status(self, result):
         if not isinstance(result, dict) or any(result.get(field) != getattr(self, field)

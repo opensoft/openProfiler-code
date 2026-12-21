@@ -38,6 +38,8 @@ pub enum Fault {
     Conflict,
     #[error("projection revision conflict")]
     ProjectionConflict,
+    #[error("stale access policy")]
+    AccessStale,
     #[error("setup request revision conflict")]
     SetupStale,
     #[error("authority unavailable")]
@@ -228,6 +230,7 @@ impl Store {
             Engine::Postgres => "INSERT INTO company_account VALUES($1,$2,$3,NULL,NULL) ON CONFLICT(company_id,provider,account_ref) DO NOTHING",
             _ => "INSERT INTO company_account VALUES(?,?,?,NULL,NULL) ON DUPLICATE KEY UPDATE account_ref=account_ref",
         };
+        self.reconcile_access(&mut tx, company, &projection).await?;
         for entry in &projection.accounts {
             sqlx::query(insert_account)
                 .bind(company)
@@ -344,6 +347,7 @@ impl Store {
             .fetch_optional(&mut *tx)
             .await?;
         let scope = authorized(row.as_ref(), principal)?;
+        let scope = self.effective_access(&mut tx, company, scope).await?;
         let mut selected: Vec<_> = scope
             .grants
             .iter()
@@ -411,31 +415,22 @@ impl Store {
         principal: &Principal,
         use_account: bool,
     ) -> Result<Account, Fault> {
-        let mut connection = self.pool.acquire().await?;
-        self.check_writer(&mut connection).await?;
-        let statement = self.sql(
-            "SELECT p.expires_at,p.snapshot,a.account_ref,a.status,a.revision
-            FROM company_projection p LEFT JOIN company_account a
-            ON a.company_id=p.company_id AND a.provider=? AND a.account_ref=? WHERE p.company_id=?",
-        );
-        let row = sqlx::query(&statement)
-            .bind(provider)
-            .bind(reference)
-            .bind(company)
-            .fetch_optional(&mut *connection)
+        let mut tx = self.pool.begin().await?;
+        self.check_writer(&mut tx).await?;
+        let scope = self
+            .access_scope(&mut tx, company, principal, false)
             .await?;
-        let scope = authorized(row.as_ref(), principal)?;
+        let scope = self.effective_access(&mut tx, company, scope).await?;
         let grant = scope
             .grant(principal, provider, reference)
             .ok_or(Fault::NotFound)?;
         if use_account && !grant.use_account {
             return Err(Fault::Action);
         }
-        let row = row.ok_or(Fault::NotFound)?;
-        if row.try_get::<Option<String>, _>("account_ref")?.is_none() {
-            return Err(Fault::NotFound);
-        }
-        account(&row, &scope, company, provider, reference)
+        let row=sqlx::query(&self.sql("SELECT status,revision FROM company_account WHERE company_id=? AND provider=? AND account_ref=?")).bind(company).bind(provider).bind(reference).fetch_optional(&mut *tx).await?.ok_or(Fault::NotFound)?;
+        let result = account(&row, &scope, company, provider, reference)?;
+        tx.commit().await?;
+        Ok(result)
     }
 
     pub async fn write(
@@ -573,6 +568,7 @@ impl Store {
     }
 }
 
+pub mod access;
 pub mod setup;
 
 fn snapshot_value(row: &AnyRow) -> Result<String, Fault> {

@@ -1,0 +1,533 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect, useRef } from "react";
+import type { CompanyAccount, CompanyView } from "./types";
+import "./access.css";
+
+type Account = Pick<CompanyAccount, "provider" | "account_ref">;
+type Level = "read" | "use";
+type Purpose = "planning" | "job" | "turn" | "validation";
+type Scope = {
+  factory_instance: string;
+  role: string;
+  environment: string;
+  host?: string;
+  persona?: string;
+};
+type Column = { id: string; label: string; workload: Scope | null };
+type RequestDetails = { level: Level; purpose: Purpose; hours: number };
+type Change =
+  | ({ kind: "request" } & RequestDetails)
+  | { kind: "review"; request_id: string; approve: boolean }
+  | { kind: "revoke" };
+type Action = {
+  operation_id: string;
+  revision: string;
+  account: Account;
+  target: string;
+  change: Change;
+};
+type Pending = RequestDetails & {
+  id: string;
+  requested_by: string;
+  at: number;
+};
+type Cell = {
+  account: Account;
+  target: string;
+  level: Level | null;
+  manage: boolean;
+  until: number | null;
+  pending: Pending | null;
+  can_review: boolean;
+};
+type Matrix = {
+  company_id: string;
+  actor: string;
+  revision: string;
+  managed: Account[];
+  columns: Column[];
+  cells: Cell[];
+  history: { actor: string; at: number; action: Action }[];
+};
+const same = (a: Account, b: Account) =>
+  a.account_ref === b.account_ref && a.provider === b.provider;
+const at = (value: number) => new Date(value * 1000).toLocaleString();
+const name = (key: Account, view: CompanyView) =>
+  view.accounts.find((a) => same(key, a))?.display_name || key.account_ref;
+const describe = (level: Level) =>
+  level === "read" ? "View status" : "Use account";
+function scope(c: Column) {
+  const w = c.workload;
+  return w
+    ? [w.environment, w.role, w.host, w.persona].filter(Boolean).join(" · ")
+    : "User";
+}
+function decision(change: Change) {
+  switch (change.kind) {
+    case "request":
+      return (
+        "Requested " +
+        describe(change.level).toLowerCase() +
+        " · " +
+        change.purpose +
+        " · " +
+        change.hours +
+        "h"
+      );
+    case "review":
+      return change.approve ? "Approved" : "Rejected";
+    case "revoke":
+      return "Revoked";
+  }
+}
+function label(cell?: Cell) {
+  if (!cell?.level) return "No access";
+  if (cell.manage)
+    return cell.level === "use" ? "Manage and use" : "Manage status";
+  return describe(cell.level);
+}
+type Selection = { account: Account; column: Column; cell?: Cell };
+
+export function CompanyAccess({ view }: { view: CompanyView }) {
+  const [show, setShow] = useState(false);
+  const [data, setData] = useState<Matrix | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+  const [notice, setNotice] = useState("");
+  const seq = useRef(0);
+  useEffect(
+    () => () => {
+      ++seq.current;
+    },
+    [],
+  );
+  const company = view.company_id;
+  const generation = view.session_generation;
+  const load = async (action: Action | null = null) => {
+    const request = ++seq.current;
+    setBusy(true);
+    setError("");
+    setSelection(null);
+    setNotice("");
+    setData(null);
+    try {
+      const result = await invoke<Matrix>("company_access", {
+        companyId: company,
+        sessionGeneration: generation,
+        action,
+      });
+      if (request !== seq.current) return;
+      if (!result || result.company_id !== company)
+        throw Error("Access did not match the selected company.");
+      setData(result);
+      if (action)
+        setNotice(decision(action.change) + " · " + name(action.account, view));
+    } catch (err) {
+      if (seq.current === request) setError(String(err));
+    } finally {
+      if (seq.current === request) setBusy(false);
+    }
+  };
+  const toggle = () => {
+    if (show) {
+      ++seq.current;
+      setBusy(false);
+      setData(null);
+      setSelection(null);
+      setError("");
+      setNotice("");
+    } else void load();
+    setShow(!show);
+  };
+  if (!company || !view.signed_in || generation === undefined) return null;
+  const rows = view.accounts.filter((a) =>
+    [a.provider, a.account_ref, a.display_name]
+      .join(" ")
+      .toLowerCase()
+      .includes(filter.trim().toLowerCase()),
+  );
+  const approver = (a: Account) => data?.managed.some((m) => same(m, a));
+  const actor = (id: string) =>
+    data?.columns.find((c) => c.id === id)?.label ?? "Former member";
+  const find = (a: Account, id: string) =>
+    data?.cells.find((cell) => cell.target === id && same(a, cell.account));
+  const pending = data?.cells.filter((cell) => cell.pending) ?? [];
+  const act = (change: Change) => {
+    if (!selection || !data || busy) return;
+    const {
+      account: { provider, account_ref },
+      column,
+    } = selection;
+    void load({
+      account: { provider, account_ref },
+      target: column.id,
+      revision: data.revision,
+      operation_id: crypto.randomUUID(),
+      change,
+    });
+  };
+  return (
+    <section className="access" aria-label="Company access management">
+      <div className="access-top">
+        <button
+          type="button"
+          className="button"
+          aria-expanded={show}
+          onClick={toggle}
+        >
+          Company access {show ? "−" : "+"}
+        </button>
+        {show && (
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={() => void load()}
+          >
+            Refresh access
+          </button>
+        )}
+      </div>
+      {show && (
+        <>
+          {busy && <p role="status">Checking company access…</p>}
+          {error && <p role="alert">{error}</p>}
+          {notice && <p role="status">{notice}</p>}
+          {data && (
+            <>
+              <div className="access-top">
+                <div>
+                  <h3>Access matrix</h3>
+                  <p>
+                    {company} · {view.accounts.length} accounts ·{" "}
+                    {pending.length} pending
+                  </p>
+                </div>
+                <input
+                  type="search"
+                  aria-label="Filter accounts"
+                  placeholder="Filter accounts"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                />
+              </div>
+              <p>
+                {data.managed.length
+                  ? "Select a workload permission to request, review or revoke access."
+                  : "Your current permissions are shown below."}{" "}
+                Use still requires an active account and a valid provider
+                sign-in.
+              </p>
+              {pending.length > 0 && (
+                <div className="access-pending" aria-label="Pending requests">
+                  {pending.map((cell) => {
+                    const column = data.columns.find(
+                      (c) => c.id === cell.target,
+                    );
+                    const detail = cell.pending!;
+                    if (!column) return null;
+                    return (
+                      <button
+                        className="button"
+                        type="button"
+                        key={detail.id}
+                        onClick={() =>
+                          setSelection({ cell, column, account: cell.account })
+                        }
+                      >
+                        {column.label} · {name(cell.account, view)} ·{" "}
+                        {describe(detail.level)} · {detail.hours}h
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <div
+                className="access-scroll"
+                tabIndex={0}
+                role="region"
+                aria-label="Account permissions"
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Account</th>
+                      {data.columns.map((c) => (
+                        <th key={c.id} scope="col">
+                          {c.label}
+                          <small>{scope(c)}</small>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((a) => (
+                      <tr key={a.provider + "/" + a.account_ref}>
+                        <th scope="row">
+                          {name(a, view)}
+                          <small>
+                            {a.provider} · {a.status}
+                          </small>
+                        </th>
+                        {data.columns.map((column) => {
+                          const cell = find(a, column.id);
+                          const editable = approver(a) && column.workload;
+                          const title =
+                            column.id === data.actor || approver(a)
+                              ? label(cell)
+                              : "Restricted";
+                          return (
+                            <td key={column.id}>
+                              {editable ? (
+                                <button
+                                  type="button"
+                                  className="button"
+                                  aria-label={
+                                    column.label +
+                                    " · " +
+                                    name(a, view) +
+                                    " · " +
+                                    title
+                                  }
+                                  aria-pressed={
+                                    selection?.column.id === column.id &&
+                                    same(selection.account, a)
+                                  }
+                                  onClick={() =>
+                                    setSelection({ account: a, column, cell })
+                                  }
+                                >
+                                  {title}
+                                </button>
+                              ) : (
+                                title
+                              )}
+                              {cell?.pending && <small>Pending</small>}
+                              {cell?.until && (
+                                <small>Until {at(cell.until)}</small>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {!rows.length && <p>No matching accounts.</p>}
+              {selection && (
+                <AccessEditor
+                  key={
+                    selection.account.provider +
+                    "/" +
+                    selection.account.account_ref +
+                    "/" +
+                    selection.column.id
+                  }
+                  selection={selection}
+                  name={name(selection.account, view)}
+                  submit={act}
+                  close={() => setSelection(null)}
+                  actor={actor}
+                  reviewer={!!approver(selection.account)}
+                />
+              )}
+              <details>
+                <summary>Recent activity · {data.history.length}</summary>
+                <ol>
+                  {data.history.map(({ at: date, actor: id, action }) => (
+                    <li key={action.operation_id}>
+                      <strong>{decision(action.change)}</strong> ·{" "}
+                      {actor(action.target)} · {name(action.account, view)}
+                      <small>
+                        {at(date)} · {actor(id)}
+                      </small>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function AccessEditor({
+  selection,
+  name,
+  actor,
+  reviewer,
+  submit,
+  close,
+}: {
+  selection: Selection;
+  name: string;
+  actor: (id: string) => string;
+  reviewer: boolean;
+  submit: (change: Change) => void;
+  close: () => void;
+}) {
+  const { column, cell, account } = selection;
+  const pending = cell?.pending;
+  const [level, setLevel] = useState<Level>(cell?.level ? "use" : "read");
+  const [purpose, setPurpose] = useState<Purpose>("planning");
+  const [hours, setHours] = useState(24);
+  const [confirm, setConfirm] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <div
+      className="access-editor"
+      tabIndex={-1}
+      ref={ref}
+      role="region"
+      aria-label="Workload permission"
+    >
+      <div className="access-top">
+        <h3>
+          {column.label} · {name}
+        </h3>
+        <button type="button" className="button" onClick={close}>
+          Close
+        </button>
+      </div>
+      <p>
+        {scope(column)} · {account.provider} / {account.account_ref} ·{" "}
+        {label(cell)}
+      </p>
+      {pending ? (
+        <>
+          <p>
+            {actor(pending.requested_by)} requested{" "}
+            <strong>{describe(pending.level)}</strong> for {pending.purpose} ·{" "}
+            {pending.hours} hours · {at(pending.at)}
+          </p>
+          {cell.can_review ? (
+            <div className="access-buttons">
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() =>
+                  submit({
+                    kind: "review",
+                    request_id: pending.id,
+                    approve: true,
+                  })
+                }
+              >
+                Approve for {pending.hours}h
+              </button>
+              <button
+                type="button"
+                className="button"
+                onClick={() =>
+                  submit({
+                    kind: "review",
+                    request_id: pending.id,
+                    approve: false,
+                  })
+                }
+              >
+                Reject
+              </button>
+            </div>
+          ) : (
+            <p>
+              Waiting for an independent reviewer with the required permissions.
+            </p>
+          )}
+        </>
+      ) : null}
+      {reviewer && !pending && !cell?.until && cell?.level !== "use" && (
+        <>
+          <p>
+            A different authorized reviewer must approve requests you submit.
+          </p>
+          <div className="access-buttons">
+            <label>
+              Access
+              <select
+                value={level}
+                onChange={(e) => setLevel(e.target.value as Level)}
+              >
+                {!cell?.level && <option value="read">View status</option>}
+                <option value="use">Use account</option>
+              </select>
+            </label>
+            <label>
+              Purpose
+              <select
+                value={purpose}
+                onChange={(e) => setPurpose(e.target.value as Purpose)}
+              >
+                {["planning", "job", "turn", "validation"].map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Duration
+              <select
+                value={hours}
+                onChange={(e) => setHours(Number(e.target.value))}
+              >
+                {[1, 8, 24, 168, 720].map((n) => (
+                  <option key={n} value={n}>
+                    {n} hours
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => submit({ kind: "request", purpose, level, hours })}
+            >
+              Request access
+            </button>
+          </div>
+        </>
+      )}
+      {reviewer &&
+        cell?.level &&
+        (confirm ? (
+          <div role="alert" className="access-buttons">
+            <span>
+              Remove all access for {column.label} to {name} and cancel pending
+              requests?
+            </span>
+            <button
+              type="button"
+              className="button"
+              onClick={() => setConfirm(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="button withdraw"
+              onClick={() => submit({ kind: "revoke" })}
+            >
+              Confirm revocation
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="button withdraw"
+            onClick={() => setConfirm(true)}
+          >
+            Revoke access
+          </button>
+        ))}
+    </div>
+  );
+}

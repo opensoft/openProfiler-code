@@ -183,3 +183,47 @@ not install local activation or Undo bindings based on that ID. The
 publisher adds no grants. New rows are Unknown until a manager separately
 receives authority and makes a decision. An unassigned account stays out of
 user lists.
+
+## Company Access Management
+
+Set `access_reviewers` in the service identity file to a map of company IDs to
+lists of human principals. The default is empty. Each reviewer also needs
+current status management on the individual account. Use approval requires
+the reviewer's own use right. The existing publisher controls these prerequisites.
+Restart all service replicas with compatible migrations before delegating changes.
+
+In the signed-in desktop expand **Company access**. Select a workload and
+account to request a time-limited grant, review a request, or confirm revocation.
+A different reviewer is required when an operator submits on behalf of a workload.
+A workload can submit directly using the company's authenticated status client.
+
+```python
+from openprofiler_status import AccountStatusClient, read_settings
+
+client = AccountStatusClient.from_binding(read_settings(binding_path))
+request_id = client.request_access("use", "job", 8)
+```
+
+Use an existing trusted binding for the exact account. This explicit call
+uses the workload identity. The request ID does not grant admission.
+The workload must still call `admit` immediately before each operation.
+
+GET `/v1/companies/{company}/access` returns the current revision, actor,
+columns, effective permissions, pending submissions, and up to 50 recent events
+filtered to the caller. POST there with `operation_id` (fresh UUID), `revision`,
+`account` (provider and account_ref), `target` (column ID), and `change`.
+Use one of the following changes.
+
+- `{"kind":"request","level":"use","purpose":"job","hours":8}` requests
+  read or use for 1–720 hours. Purposes are planning, job, turn and validation.
+- `{"kind":"review","request_id":"<request UUID>","approve":true}` decides
+  the specific pending request. Pending requests expire after seven days.
+- `{"kind":"revoke"}` withdraws all access for this workload and account,
+  including publisher defaults, and cancels a pending request.
+
+Refresh on 409. Retry an uncertain operation with its exact original body.
+Withdrawal survives renewal and reactivation. A later approved exception
+expires back to the prior level, including no access after withdrawal.
+Recovery must preserve both access tables. Older servers that ignore these
+tables are unsafe to serve after access decisions. Drain them before enabling
+the feature. Fail closed if recovery cannot enforce withdrawals.
