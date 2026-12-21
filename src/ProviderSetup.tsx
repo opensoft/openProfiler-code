@@ -21,6 +21,12 @@ type SetupRecord = {
   reason_code: string | null;
 };
 
+function providerStage(id: string): string {
+  if (id === "zai") return "QA review request";
+  if (id === "openai") return "Codex status";
+  return "Guide only";
+}
+
 export function ProviderSetup({
   companyEpoch = 0,
   onStatusCheckFailed,
@@ -139,8 +145,14 @@ export function ProviderSetup({
   const companyView =
     companyResult?.epoch === companyEpoch ? companyResult.view : null;
   const companyAccounts: CompanyAccount[] =
-    companyView?.accounts.filter((account) => account.provider === selected) ??
-    [];
+    companyView?.accounts.filter(
+      (account) =>
+        account.provider === (selected === "openai" ? "codex" : selected),
+    ) ?? [];
+  const accountLabel =
+    selected === "openai"
+      ? "Codex subscription profile"
+      : `${provider.name} account`;
 
   return (
     <section className="provider-setup" aria-label="Set up provider account">
@@ -198,9 +210,7 @@ export function ProviderSetup({
               >
                 <strong>{item.name}</strong>
                 <span>{item.models}</span>
-                <span>
-                  {item.id === "zai" ? "QA review request" : "Guide only"}
-                </span>
+                <span>{providerStage(item.id)}</span>
               </button>
             ))}
           </div>
@@ -352,11 +362,20 @@ export function ProviderSetup({
               </>
             ) : (
               <>
-                <p>
-                  Use the official {provider.name} guide to create or access
-                  your provider account. Company connection steps depend on its
-                  API and plan.
-                </p>
+                {selected === "openai" ? (
+                  <p>
+                    Existing Codex subscriptions appear below as company
+                    profiles. The official guide covers a separate OpenAI
+                    Platform API account; its route needs its own setup and
+                    approval.
+                  </p>
+                ) : (
+                  <p>
+                    Use the official {provider.name} guide to create or access
+                    your provider account. Company connection steps depend on
+                    its API and plan.
+                  </p>
+                )}
                 <button
                   className="button"
                   type="button"
@@ -368,14 +387,26 @@ export function ProviderSetup({
             )}
 
             <div className="provider-setup__status">
-              <h4>Company account status</h4>
-              <p>
-                A company administrator must verify the provider account and
-                publish its approved account and credential binding. A provider
-                website sign-in alone does not activate it for Hermes or the
-                factories. Direct API accounts are separate from Codex and
-                Claude subscription profiles.
-              </p>
+              <h4>
+                {selected === "openai"
+                  ? "Company Codex subscription status"
+                  : "Company account status"}
+              </h4>
+              {selected === "openai" ? (
+                <p>
+                  This readback shows the registered Codex subscription status.
+                  It does not create an OpenAI Platform API connection for
+                  OmniRoute or factories.
+                </p>
+              ) : (
+                <p>
+                  A company administrator must verify the provider account and
+                  publish its approved account and credential binding. A
+                  provider website sign-in alone does not activate it for Hermes
+                  or the factories. Direct API accounts are separate from Codex
+                  and Claude subscription profiles.
+                </p>
+              )}
               <button
                 className="button"
                 type="button"
@@ -391,8 +422,7 @@ export function ProviderSetup({
               )}
               {companyView?.signed_in && companyAccounts.length === 0 && (
                 <p role="status">
-                  No {provider.name} account is assigned to this company
-                  sign-in.
+                  No {accountLabel} is assigned to this company sign-in.
                 </p>
               )}
               {companyView?.signed_in && companyAccounts.length > 0 && (
