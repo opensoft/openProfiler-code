@@ -19,8 +19,8 @@ Terminate HTTPS on the deployment's ingress and keep the container listener on t
 The optional `setup_reviewers` field in `STATUS_IDENTITY_FILE` maps a
 company to explicit reviewer principals. A reviewer must also be a current
 member of that company's binding projection and cannot approve their own
-request. The first setup request API accepts only Z.ai Standard API for QA
-OmniRoute. It stores declared account email and opaque evidence references,
+request. The setup request API accepts Z.ai Standard API for QA OmniRoute and Codex
+subscriptions for QA desktop use. It stores declared account email and opaque evidence references,
 never a key, and does not modify the account projection or vault. See the
 [setup request contract](https://github.com/opensoft/openProfiler-spec/blob/main/specs/008-provider-account-setup/contracts/setup-request-v1.md).
 
@@ -143,3 +143,43 @@ A trusted publisher supplies the version 1 private catalog and an independent po
 ```
 
 Replace the expired placeholder with a future Unix timestamp within 24 hours. Publish exactly one verified numeric GitHub link per subject and client. Refresh the policy alongside each complete account projection, including renewals. Match the writer's generation and catalog digest. A mismatch stops reads until the snapshots agree. Visibility requires both the profile assignment and a human account grant for the same provider and account reference. An account can be visible while paused.
+
+## Enroll a Codex subscription
+
+A company member selects OpenAI, checks company accounts and enters the
+ChatGPT email in the desktop. A reviewer looks up the request ID, verifies
+company ownership, the exact login and its subscription, and records the
+three evidence references. A pending or approved request alone grants nothing.
+
+The Linux publisher adapter in `integrations/codex_enrollment.py` expects a
+trusted Codex CLI, the current workBenches OpenAI manifest and a separately
+maintained tenant OpenAI account catalog. Select the target from the publisher's
+trusted configuration. Only the CLI handles the local sign-in. It may refresh
+that profile. A rate limit read checks the live plan without starting a turn.
+
+```python
+from codex_enrollment import verify_seat, extend_projection
+
+seat = verify_seat(catalog, family, profile_name, company=company,
+                   request=reviewer_readback)
+updated = extend_projection(current_projection, [seat])
+```
+
+Use the reviewer's authenticated GET response for a desktop request. An
+authorized publisher reconciling its own pre-existing company inventory
+can instead supply explicit tenant profile names directly, without a desktop
+request. Never feed the inventory path from an unreviewed user submission.
+Reconcile existing references before importing, including legacy names.
+Stop if the target already has a different registration or a prior decision.
+Do not publish an incomplete batch. Check the current generation and submit
+the resulting full projection to the control PUT above. Reconcile the
+account list with any separate renewal policy and confirm the next renewal.
+On an uncertain response, compare the published generation and content
+before retrying. Existing decisions must be preserved.
+
+Each new account uses the tenant's individual account reference. Distinct
+members of a workspace can share a Codex workspace ID. This adapter does
+not install local activation or Undo bindings based on that ID. The
+publisher adds no grants. New rows are Unknown until a manager separately
+receives authority and makes a decision. An unassigned account stays out of
+user lists.

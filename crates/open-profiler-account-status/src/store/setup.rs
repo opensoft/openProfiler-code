@@ -17,14 +17,13 @@ pub struct Submission {
 impl Submission {
     pub fn valid(&self) -> bool {
         !self.request_id.is_nil()
-            && self.provider == "zai"
-            && self.account_mode == "standard_api"
-            && self.environment == "qa"
-            && self.declared_identity.len() <= 256
-            && !self.declared_identity.is_empty()
-            && self.declared_identity.contains('@')
-            && self.declared_identity.chars().all(|c| c.is_ascii_graphic())
-            && self.intended_use == "omniroute_qa"
+            && opensoft_open_profiler_catalog::setup::valid_claim(
+                &self.provider,
+                &self.account_mode,
+                &self.environment,
+                &self.intended_use,
+                &self.declared_identity,
+            )
     }
 }
 

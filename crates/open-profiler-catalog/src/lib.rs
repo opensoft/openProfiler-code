@@ -5,6 +5,8 @@
 //! inputs from a request body. Visibility does not authorize launch or delivery.
 #![forbid(unsafe_code)]
 
+pub mod setup;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
