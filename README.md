@@ -17,6 +17,21 @@ cargo test -p opensoft-open-profiler-core
 cargo test -p opensoft-open-profiler-broker
 ```
 
+## Company account list
+
+Expand a provider in **Company accounts**, then select one of its accounts.
+Counts include only accounts returned for the selected company and signed-in
+user. OpenAI groups Codex subscriptions and OpenAI API accounts. Anthropic
+groups Claude subscriptions and Anthropic API accounts. Names are for display.
+The service still distinguishes the provider and permanent account reference.
+
+Account managers see [reported usage](crates/open-profiler-account-status/README.md#optional-account-usage)
+when available. The two meters show the remaining percentage for each window.
+Reset dates use the device time zone. The countdown updates while the view is
+open. **Refresh status** retrieves newer readings. Values older than 15 minutes
+and percentages for windows whose reset has passed are hidden. The company
+status remains authoritative for eligibility regardless of the readings.
+
 ## Add a company account in QA
 
 Select **Add account** in the header. Sign in to the company and choose either

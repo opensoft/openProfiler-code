@@ -642,6 +642,12 @@ struct Account {
     display_name: Option<String>,
     #[serde(default)]
     can_manage: bool,
+    #[serde(
+        default,
+        deserialize_with = "opensoft_open_profiler_catalog::usage::decode",
+        skip_serializing_if = "Option::is_none"
+    )]
+    usage: Option<opensoft_open_profiler_catalog::usage::Usage>,
 }
 #[derive(Deserialize)]
 struct Admission {
@@ -908,7 +914,10 @@ fn accounts(state: &CompanyState) -> Result<CompanyView, String> {
     let client = client()?;
     let mut cursor = None;
     for _ in 0..32 {
-        let mut request = client.get(config.accounts_url()).bearer_auth(&token);
+        let mut request = client
+            .get(config.accounts_url())
+            .header("x-openprofiler-usage", "1")
+            .bearer_auth(&token);
         if let Some(cursor) = &cursor {
             request = request.query(&[("cursor", cursor)]);
         }
@@ -1578,6 +1587,7 @@ mod tests {
             revision: Some(revision.into()),
             display_name: None,
             can_manage: false,
+            usage: None,
         };
         let ack = |name, status, revision, outcome: &str| WriteAcknowledgement {
             account: account(name, status, revision),

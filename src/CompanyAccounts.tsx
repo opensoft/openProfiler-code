@@ -1,3 +1,4 @@
+import { CompanyTree } from "./CompanyTree";
 import { CompanyAccess } from "./CompanyAccess";
 import { CompanyProfiles } from "./CompanyProfiles";
 import { invoke } from "@tauri-apps/api/core";
@@ -9,7 +10,6 @@ import type {
   Profile,
 } from "./types";
 
-const labels = { active: "Active", paused: "Paused", unknown: "Unknown" };
 const uncertainSave =
   "The save result is unavailable. Retry the same change to check it";
 
@@ -228,10 +228,6 @@ export function CompanyAccounts({
 
   if (!view?.company_id && !error) return null;
 
-  const pathKey = (path: string) =>
-    windowsPaths ? path.replaceAll("\\", "/").toLowerCase() : path;
-  const selectedPaths = desktopActivePaths.map(pathKey);
-
   return (
     <section className="company-accounts" aria-label="Company accounts">
       <div className="company-accounts__header">
@@ -337,81 +333,16 @@ export function CompanyAccounts({
       {view?.signed_in && checked && !view.accounts.length ? (
         <p>No assigned company accounts.</p>
       ) : null}
-      {view?.accounts.length ? (
-        <ul className="company-accounts__list">
-          {view.accounts.map((account) => {
-            const paths = view.bindings
-              .filter(
-                (b) =>
-                  b.provider === account.provider &&
-                  b.account_ref === account.account_ref,
-              )
-              .map((b) => pathKey(b.path));
-            const locals = profiles.filter(
-              (p) =>
-                p.provider === account.provider &&
-                paths.includes(pathKey(p.profilePath)),
-            );
-            const selected = locals.some(
-              (p) =>
-                p.active ||
-                (p.provider === "codex" &&
-                  selectedPaths.includes(pathKey(p.profilePath))),
-            );
-            return (
-              <li
-                className="company-accounts__account"
-                key={`${account.provider}/${account.account_ref}`}
-              >
-                <div className="company-accounts__details">
-                  <strong>{account.display_name || account.account_ref}</strong>
-                  <span>
-                    {" "}
-                    · {account.provider} · {labels[account.status]}
-                    {account.revision ? ` · Revision ${account.revision}` : ""}
-                  </span>
-                  <span>
-                    {account.provider === "codex" ||
-                    account.provider === "claude"
-                      ? locals.some((p) => p.credentialPresent)
-                        ? "Local credential present"
-                        : "No local credential"
-                      : "Hosted credential managed separately"}
-                    {selected ? " · Selected on this device" : ""}
-                  </span>
-                </div>
-                {account.can_manage === true ? (
-                  <div className="company-accounts__actions">
-                    {account.status !== "active" ? (
-                      <button
-                        className="button"
-                        type="button"
-                        disabled={busy || !!pending}
-                        onClick={() => change(account, "active")}
-                      >
-                        {account.status === "unknown"
-                          ? "Set active"
-                          : "Reactivate"}
-                      </button>
-                    ) : null}
-                    {account.status !== "paused" ? (
-                      <button
-                        className="button"
-                        type="button"
-                        disabled={busy || !!pending}
-                        onClick={() => change(account, "paused")}
-                      >
-                        Pause
-                      </button>
-                    ) : null}
-                  </div>
-                ) : (
-                  <span>Read only</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+      {view?.signed_in && checked && view.accounts.length > 0 ? (
+        <CompanyTree
+          key={JSON.stringify([view.company_id, view.session_generation])}
+          view={view}
+          profiles={profiles}
+          desktopActivePaths={desktopActivePaths}
+          windowsPaths={windowsPaths}
+          disabled={busy || !!pending}
+          change={change}
+        />
       ) : null}
     </section>
   );

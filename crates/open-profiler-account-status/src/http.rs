@@ -16,8 +16,11 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 
+mod usage;
+
 #[derive(Clone)]
 struct App {
+    usage_file: Option<std::path::PathBuf>,
     store: Store,
     auth: Auth,
 }
@@ -75,7 +78,11 @@ pub fn router(store: Store, auth: Auth) -> Router {
                 response
             },
         ))
-        .with_state(App { store, auth })
+        .with_state(App {
+            store,
+            auth,
+            usage_file: std::env::var_os("STATUS_ACCOUNT_USAGE_FILE").map(Into::into),
+        })
 }
 
 #[derive(Debug)]
@@ -190,17 +197,25 @@ async fn list(
     {
         return Err(Fault::Invalid.into());
     }
-    Ok(Json(
-        app.store
-            .list(
-                &company,
-                &actor,
-                page.provider.as_deref(),
-                page.cursor.as_deref(),
-                limit,
-            )
-            .await?,
-    ))
+    let mut result = app
+        .store
+        .list(
+            &company,
+            &actor,
+            page.provider.as_deref(),
+            page.cursor.as_deref(),
+            limit,
+        )
+        .await?;
+    if headers
+        .get("x-openprofiler-usage")
+        .is_some_and(|v| v == "1")
+    {
+        if let Some(path) = &app.usage_file {
+            usage::attach(&mut result, path).await;
+        }
+    }
+    Ok(Json(result))
 }
 
 async fn detail(

@@ -7,6 +7,7 @@
 
 pub mod setup;
 pub mod subscription;
+pub mod usage;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
