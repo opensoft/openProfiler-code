@@ -41,6 +41,7 @@ enum Change {
         request_id: Uuid,
         approve: bool,
     },
+    EndTemporary {},
     Revoke {},
 }
 #[derive(Clone, Deserialize, Serialize)]
@@ -86,12 +87,18 @@ struct Column {
     workload: Option<WorkloadScope>,
 }
 #[derive(Serialize)]
+struct Temporary {
+    restores: Option<Level>,
+}
+#[derive(Serialize)]
 struct Cell {
     account: AccountKey,
     target: String,
     level: Option<Level>,
     manage: bool,
     until: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temporary: Option<Temporary>,
     pending: Option<Pending>,
     can_review: bool,
 }
@@ -104,6 +111,17 @@ pub struct Matrix {
     cells: Vec<Cell>,
     managed: Vec<AccountKey>,
     history: Vec<Event>,
+}
+
+impl Matrix {
+    /// The original desktop decodes a closed set of history actions.
+    pub(crate) fn for_client(mut self, supports_end: bool) -> Self {
+        if !supports_end {
+            self.history
+                .retain(|event| !matches!(event.action.change, Change::EndTemporary {}));
+        }
+        self
+    }
 }
 
 fn identity<'a>(scope: &'a Projection, id: &str) -> Option<&'a Principal> {
@@ -148,14 +166,17 @@ impl Rule {
                     .is_some_and(|g| g.can_manage() && (a.level == Level::Read || g.use_account))
         })
     }
+    fn fallback(&self) -> Option<Level> {
+        if self.withdrawn {
+            None
+        } else {
+            level(self.baseline)
+        }
+    }
     fn permission(&self, scope: &Projection, now: i64) -> Option<Level> {
-        self.active(scope, now).map(|a| a.level).or_else(|| {
-            if self.withdrawn {
-                None
-            } else {
-                level(self.baseline)
-            }
-        })
+        self.active(scope, now)
+            .map(|a| a.level)
+            .or_else(|| self.fallback())
     }
 }
 impl Policy {
@@ -296,6 +317,17 @@ impl Policy {
                     });
                 }
             }
+            Change::EndTemporary {} => {
+                if !manager {
+                    return Err(Fault::Action);
+                }
+                // Expiry can race a confirmation without changing the revision.
+                // Never turn an expired grant into a withdrawal of the baseline.
+                if rule.active(scope, now).is_none() {
+                    return Err(Fault::AccessStale);
+                }
+                rule.approval = None;
+            }
             Change::Revoke {} => {
                 if !manager {
                     return Err(Fault::Action);
@@ -347,6 +379,7 @@ impl Policy {
                     manage: g.can_manage(),
                     until: None,
                     pending: None,
+                    temporary: None,
                     can_review: false,
                 });
             }
@@ -381,6 +414,9 @@ impl Policy {
                 target: rule.target.clone(),
                 level: rule.permission(scope, now),
                 manage: false,
+                temporary: rule.active(scope, now).map(|_| Temporary {
+                    restores: rule.fallback(),
+                }),
                 until: rule.active(scope, now).map(|a| a.until),
                 pending: rule.pending.clone(),
                 can_review,
@@ -577,6 +613,9 @@ impl Store {
                     return Err(Fault::AccessStale);
                 }
                 policy.change(&scope, actor, reviewer, &action, now)?;
+                if matches!(action.change, Change::EndTemporary {}) {
+                    policy.reconcile(&scope, now);
+                }
                 self.record_access(
                     &mut tx,
                     company,
@@ -670,6 +709,19 @@ mod tests {
             version: 1,
             rules: vec![rule],
         };
+        let end = Action {
+            operation_id: Uuid::new_v4(),
+            revision: state.revision(&s),
+            account: state.rules[0].account.clone(),
+            target: p("worker").fingerprint(),
+            change: Change::EndTemporary {},
+        };
+        assert!(matches!(
+            state.change(&s, &p("user"), true, &end, 42),
+            Err(Fault::AccessStale)
+        ));
+        assert_eq!(state.version, 1);
+        assert!(!state.rules[0].withdrawn);
         state.rules[0].withdrawn = true;
         assert_eq!(state.rules[0].permission(&s, 42), None);
         s.grants[1].workload.as_mut().unwrap().role = "another-role".into();

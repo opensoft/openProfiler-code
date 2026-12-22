@@ -194,6 +194,11 @@ Restart all service replicas with compatible migrations before delegating change
 
 In the signed-in desktop expand **Company access**. Select a workload and
 account to request a time-limited grant, review a request, or confirm revocation.
+Choose **End temporary access** to return to the permissions shown in the
+confirmation. A workload with a status-only assignment can still read status
+but cannot start another turn. A previous withdrawal stays in force.
+Choose **Revoke all access** to remove both status visibility and use for
+that workload and account. Neither action stops work already in progress.
 A different reviewer is required when an operator submits on behalf of a workload.
 A workload can submit directly using the company's authenticated status client.
 
@@ -218,8 +223,16 @@ Use one of the following changes.
   read or use for 1–720 hours. Purposes are planning, job, turn and validation.
 - `{"kind":"review","request_id":"<request UUID>","approve":true}` decides
   the specific pending request. Pending requests expire after seven days.
+- `{"kind":"end_temporary"}` ends only an active approval. A missing or expired
+  approval returns 409. The server applies the same permissions as expiry.
 - `{"kind":"revoke"}` withdraws all access for this workload and account,
   including publisher defaults, and cancels a pending request.
+
+An active approval includes `until` and `temporary.restores` (read, use or null).
+Send `OpenProfiler-Access-History: 2` on GET and POST to see early termination
+events. Legacy responses omit those events and keep the same effective rights.
+Upgrade all serving replicas before enabling this action. Once recorded, the
+new event requires a compatible reader even during rollback.
 
 Refresh on 409. Retry an uncertain operation with its exact original body.
 Withdrawal survives renewal and reactivation. A later approved exception

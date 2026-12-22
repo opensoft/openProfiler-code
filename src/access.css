@@ -110,6 +110,15 @@
 .access-editor .access-top {
   width: 100%;
 }
+.access-confirm {
+  display: grid;
+  gap: 12px;
+  max-width: 62ch;
+}
+.access-confirm p {
+  margin: 0;
+  line-height: 1.5;
+}
 .access .button.withdraw {
   border-color: #bd746d;
   background: #4b2629;

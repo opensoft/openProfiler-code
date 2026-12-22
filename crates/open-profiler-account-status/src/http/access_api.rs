@@ -7,6 +7,12 @@ use axum::{
     Json,
 };
 
+fn supports_end(headers: &HeaderMap) -> bool {
+    headers
+        .get("openprofiler-access-history")
+        .is_some_and(|v| v == "2")
+}
+
 pub(super) async fn list(
     State(app): State<App>,
     headers: HeaderMap,
@@ -15,7 +21,10 @@ pub(super) async fn list(
     let actor = principal(&app, &headers).await?;
     let reviewer = app.auth.may_review_access(&company, &actor);
     Ok(Json(
-        app.store.access(&company, &actor, reviewer, None).await?,
+        app.store
+            .access(&company, &actor, reviewer, None)
+            .await?
+            .for_client(supports_end(&headers)),
     ))
 }
 pub(super) async fn apply(
@@ -30,6 +39,7 @@ pub(super) async fn apply(
     Ok(Json(
         app.store
             .access(&company, &actor, reviewer, Some(action))
-            .await?,
+            .await?
+            .for_client(supports_end(&headers)),
     ))
 }
