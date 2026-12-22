@@ -18,6 +18,7 @@ type RequestDetails = { level: Level; purpose: Purpose; hours: number };
 type Change =
   | ({ kind: "request" } & RequestDetails)
   | { kind: "review"; request_id: string; approve: boolean }
+  | { kind: "end_temporary" }
   | { kind: "revoke" };
 type Action = {
   operation_id: string;
@@ -36,6 +37,7 @@ type Cell = {
   target: string;
   level: Level | null;
   manage: boolean;
+  temporary?: { restores: Level | null };
   until: number | null;
   pending: Pending | null;
   can_review: boolean;
@@ -76,8 +78,10 @@ function decision(change: Change) {
       );
     case "review":
       return change.approve ? "Approved" : "Rejected";
+    case "end_temporary":
+      return "Ended temporary access";
     case "revoke":
-      return "Revoked";
+      return "Revoked all access";
   }
 }
 function label(cell?: Cell) {
@@ -215,7 +219,7 @@ export function CompanyAccess({ view }: { view: CompanyView }) {
               </div>
               <p>
                 {data.managed.length
-                  ? "Select a workload permission to request, review or revoke access."
+                  ? "Select a workload permission to request, review or change access."
                   : "Your current permissions are shown below."}{" "}
                 Use still requires an active account and a valid provider
                 sign-in.
@@ -376,7 +380,11 @@ function AccessEditor({
   const [level, setLevel] = useState<Level>(cell?.level ? "use" : "read");
   const [purpose, setPurpose] = useState<Purpose>("planning");
   const [hours, setHours] = useState(24);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<"end_temporary" | "revoke" | null>(
+    null,
+  );
+  const temporary = cell?.until ? cell.temporary : undefined;
+  const fallback = temporary && temporary.restores;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.focus();
@@ -401,7 +409,7 @@ function AccessEditor({
         {scope(column)} · {account.provider} / {account.account_ref} ·{" "}
         {label(cell)}
       </p>
-      {pending ? (
+      {pending && !confirm ? (
         <>
           <p>
             {actor(pending.requested_by)} requested{" "}
@@ -444,89 +452,130 @@ function AccessEditor({
           )}
         </>
       ) : null}
-      {reviewer && !pending && !cell?.until && cell?.level !== "use" && (
-        <>
-          <p>
-            A different authorized reviewer must approve requests you submit.
-          </p>
-          <div className="access-buttons">
-            <label>
-              Access
-              <select
-                value={level}
-                onChange={(e) => setLevel(e.target.value as Level)}
-              >
-                {!cell?.level && <option value="read">View status</option>}
-                <option value="use">Use account</option>
-              </select>
-            </label>
-            <label>
-              Purpose
-              <select
-                value={purpose}
-                onChange={(e) => setPurpose(e.target.value as Purpose)}
-              >
-                {["planning", "job", "turn", "validation"].map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Duration
-              <select
-                value={hours}
-                onChange={(e) => setHours(Number(e.target.value))}
-              >
-                {[1, 8, 24, 168, 720].map((n) => (
-                  <option key={n} value={n}>
-                    {n} hours
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              className="button button--primary"
-              onClick={() => submit({ kind: "request", purpose, level, hours })}
-            >
-              Request access
-            </button>
-          </div>
-        </>
-      )}
       {reviewer &&
-        cell?.level &&
+        !confirm &&
+        !pending &&
+        !cell?.until &&
+        cell?.level !== "use" && (
+          <>
+            <p>
+              A different authorized reviewer must approve requests you submit.
+            </p>
+            <div className="access-buttons">
+              <label>
+                Access
+                <select
+                  value={level}
+                  onChange={(e) => setLevel(e.target.value as Level)}
+                >
+                  {!cell?.level && <option value="read">View status</option>}
+                  <option value="use">Use account</option>
+                </select>
+              </label>
+              <label>
+                Purpose
+                <select
+                  value={purpose}
+                  onChange={(e) => setPurpose(e.target.value as Purpose)}
+                >
+                  {["planning", "job", "turn", "validation"].map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Duration
+                <select
+                  value={hours}
+                  onChange={(e) => setHours(Number(e.target.value))}
+                >
+                  {[1, 8, 24, 168, 720].map((n) => (
+                    <option key={n} value={n}>
+                      {n} hours
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() =>
+                  submit({ kind: "request", purpose, level, hours })
+                }
+              >
+                Request access
+              </button>
+            </div>
+          </>
+        )}
+      {reviewer &&
+        (cell?.level || pending) &&
         (confirm ? (
-          <div role="alert" className="access-buttons">
-            <span>
-              Remove all access for {column.label} to {name} and cancel pending
-              requests?
-            </span>
-            <button
-              type="button"
-              className="button"
-              onClick={() => setConfirm(false)}
-            >
-              Cancel
-            </button>
+          <div className="access-confirm" role="alert">
+            <p>
+              {confirm === "end_temporary" ? (
+                <>
+                  End temporary access for <strong>{column.label}</strong> to{" "}
+                  <strong>{name}</strong> now?{" "}
+                  {fallback === "read"
+                    ? "The workload will still see account status but cannot start new work."
+                    : fallback === "use"
+                      ? "The workload will retain its assigned use permission."
+                      : "The workload will return to no access."}
+                </>
+              ) : (
+                <>
+                  Revoke all access for <strong>{column.label}</strong> to{" "}
+                  <strong>{name}</strong>? This removes status visibility and
+                  use, including assigned permissions, and cancels pending
+                  requests.
+                </>
+              )}
+            </p>
+            <div className="access-buttons">
+              <button
+                type="button"
+                className="button"
+                onClick={() => setConfirm(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={
+                  confirm === "revoke"
+                    ? "button withdraw"
+                    : "button button--primary"
+                }
+                onClick={() => submit({ kind: confirm })}
+              >
+                {confirm === "end_temporary"
+                  ? "Confirm end"
+                  : "Confirm revocation"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="access-buttons">
+            {temporary && (
+              <button
+                type="button"
+                className="button"
+                onClick={() => setConfirm("end_temporary")}
+              >
+                End temporary access
+              </button>
+            )}
             <button
               type="button"
               className="button withdraw"
-              onClick={() => submit({ kind: "revoke" })}
+              onClick={() => setConfirm("revoke")}
             >
-              Confirm revocation
+              Revoke all access
             </button>
           </div>
-        ) : (
-          <button
-            type="button"
-            className="button withdraw"
-            onClick={() => setConfirm(true)}
-          >
-            Revoke access
-          </button>
         ))}
     </div>
   );

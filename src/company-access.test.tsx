@@ -98,10 +98,10 @@ it("shows access and requests an upgrade for an exact workload", async () => {
 it("requires confirmation and clears stale data on conflict", async () => {
   await click("Company access");
   await click("View status");
-  await click("Revoke access");
+  await click("Revoke all access");
   expect(native).toHaveBeenCalledTimes(1);
   expect(dom.textContent).toContain(
-    "Remove all access for Medx to Engineering",
+    "Revoke all access for Medx to Engineering",
   );
   native.mockRejectedValueOnce("Access changed");
   await click("Confirm revocation");
@@ -156,4 +156,83 @@ it("drops a result after sign-out", async () => {
   );
   await act(async () => finish(data));
   expect(dom.textContent).toBe("");
+});
+
+const temporary = {
+  ...cell,
+  level: "use",
+  until: 2000000000,
+  temporary: { restores: "read" },
+};
+
+it("ends only the temporary permission and displays the restored read grant", async () => {
+  native.mockResolvedValueOnce({ ...data, cells: [temporary] });
+  await click("Company access");
+  await click("Use account");
+  await click("End temporary access");
+  expect(dom.textContent).toContain("still see account status");
+  expect(dom.textContent).not.toContain("Confirm revocation");
+  await click("Cancel");
+  expect(native).toHaveBeenCalledTimes(1);
+  await click("End temporary access");
+  await click("Confirm end");
+  expect(native.mock.lastCall?.[1].action).toMatchObject({
+    revision: "1-3",
+    target: "worker",
+    account,
+    change: { kind: "end_temporary" },
+  });
+  expect(dom.textContent).toContain("Ended temporary access");
+  expect(dom.textContent).toContain("View status");
+  await click("View status");
+  expect(dom.textContent).not.toContain("End temporary access");
+  expect(dom.textContent).toContain("Revoke all access");
+});
+
+it("distinguishes return to no access from full withdrawal", async () => {
+  native.mockResolvedValueOnce({
+    ...data,
+    cells: [{ ...temporary, temporary: { restores: null } }],
+  });
+  await click("Company access");
+  await click("Use account");
+  await click("End temporary access");
+  expect(dom.textContent).toContain("return to no access");
+  await click("Cancel");
+  await click("Revoke all access");
+  expect(dom.textContent).toContain("removes status visibility and use");
+  expect(dom.textContent).not.toContain("Confirm end");
+  expect(native).toHaveBeenCalledTimes(1);
+  await click("Confirm revocation");
+  expect(native.mock.lastCall?.[1].action.change).toEqual({ kind: "revoke" });
+  expect(dom.textContent).toContain("Revoked all access");
+});
+
+it("does not infer a temporary fallback from a legacy response", async () => {
+  native.mockResolvedValueOnce({
+    ...data,
+    cells: [{ ...temporary, temporary: undefined }],
+  });
+  await click("Company access");
+  await click("Use account");
+  expect(dom.textContent).not.toContain("End temporary access");
+});
+
+it("shows distinct activity for ending a grant and withdrawing all access", async () => {
+  const event = (kind: string) => ({
+    at: 1000,
+    actor: "human",
+    action: { account, target: "worker", operation_id: kind, change: { kind } },
+  });
+  native.mockResolvedValueOnce({
+    ...data,
+    history: [event("end_temporary"), event("revoke")],
+  });
+  await click("Company access");
+  expect(dom.querySelector("details")?.textContent).toContain(
+    "Ended temporary access",
+  );
+  expect(dom.querySelector("details")?.textContent).toContain(
+    "Revoked all access",
+  );
 });

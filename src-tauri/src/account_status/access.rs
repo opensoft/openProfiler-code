@@ -35,6 +35,7 @@ enum Change {
         request_id: Uuid,
         approve: bool,
     },
+    EndTemporary {},
     Revoke {},
 }
 #[derive(Deserialize, Serialize)]
@@ -70,12 +71,18 @@ struct Pending {
     at: i64,
 }
 #[derive(Deserialize, Serialize)]
+struct Temporary {
+    restores: Option<Level>,
+}
+#[derive(Deserialize, Serialize)]
 struct Cell {
     account: AccountKey,
     target: String,
     level: Option<Level>,
     manage: bool,
     until: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temporary: Option<Temporary>,
     pending: Option<Pending>,
     can_review: bool,
 }
@@ -117,6 +124,7 @@ fn scoped(
         None => http.get(url),
     };
     let response = req
+        .header("OpenProfiler-Access-History", "2")
         .bearer_auth(token)
         .send()
         .map_err(|_| "Access unavailable. Refresh to check the current decision.")?;
