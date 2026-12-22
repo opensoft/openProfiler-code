@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { AddAccount } from "./AddAccount";
 import { CompanyAccounts } from "./CompanyAccounts";
 import { ProviderSetup } from "./ProviderSetup";
 import { getVersion } from "@tauri-apps/api/app";
@@ -524,9 +525,15 @@ export default function App() {
             next.
           </p>
         </div>
-        <div className="privacy-badge">
-          <span className="privacy-badge__dot" />
-          Local credential storage
+        <div className="hero-actions">
+          <AddAccount
+            profiles={inventory?.profiles ?? []}
+            onClose={refreshCompanyAfterSetupError}
+          />
+          <div className="privacy-badge">
+            <span className="privacy-badge__dot" />
+            Local credential storage
+          </div>
         </div>
       </header>
 

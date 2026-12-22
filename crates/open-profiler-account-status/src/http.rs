@@ -48,7 +48,7 @@ pub fn router(store: Store, auth: Auth) -> Router {
         )
         .route(
             "/v1/companies/{company}/setup-requests",
-            post(setup_api::create),
+            post(setup_api::create).get(setup_api::mine),
         )
         .route(
             "/v1/companies/{company}/setup-requests/{request_id}",
@@ -57,6 +57,14 @@ pub fn router(store: Store, auth: Auth) -> Router {
         .route(
             "/v1/companies/{company}/setup-requests/{request_id}/review",
             put(setup_api::review),
+        )
+        .route(
+            "/v1/companies/{company}/setup-requests/{request_id}/registration",
+            put(setup_api::register).get(setup_api::progress),
+        )
+        .route(
+            "/v1/control/companies/{company}/setup-registrations",
+            put(setup_api::publish),
         )
         .layer(DefaultBodyLimit::max(4 * 1024 * 1024))
         .layer(axum::middleware::map_response(

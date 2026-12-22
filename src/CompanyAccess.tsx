@@ -42,7 +42,7 @@ type Cell = {
   pending: Pending | null;
   can_review: boolean;
 };
-type Matrix = {
+export type Matrix = {
   company_id: string;
   actor: string;
   revision: string;
@@ -92,8 +92,14 @@ function label(cell?: Cell) {
 }
 type Selection = { account: Account; column: Column; cell?: Cell };
 
-export function CompanyAccess({ view }: { view: CompanyView }) {
-  const [show, setShow] = useState(false);
+export function CompanyAccess({
+  view,
+  focused = false,
+}: {
+  view: CompanyView;
+  focused?: boolean;
+}) {
+  const [show, setShow] = useState(focused);
   const [data, setData] = useState<Matrix | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,7 +131,18 @@ export function CompanyAccess({ view }: { view: CompanyView }) {
       if (request !== seq.current) return;
       if (!result || result.company_id !== company)
         throw Error("Access did not match the selected company.");
-      setData(result);
+      const included = (account: Account) =>
+        view.accounts.some((a) => same(a, account));
+      setData(
+        focused
+          ? {
+              ...result,
+              managed: result.managed.filter(included),
+              cells: result.cells.filter((c) => included(c.account)),
+              history: result.history.filter((e) => included(e.action.account)),
+            }
+          : result,
+      );
       if (action)
         setNotice(decision(action.change) + " · " + name(action.account, view));
     } catch (err) {
@@ -134,6 +151,9 @@ export function CompanyAccess({ view }: { view: CompanyView }) {
       if (seq.current === request) setBusy(false);
     }
   };
+  useEffect(() => {
+    if (focused) void load();
+  }, [focused]);
   const toggle = () => {
     if (show) {
       ++seq.current;

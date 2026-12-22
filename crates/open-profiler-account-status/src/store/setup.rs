@@ -83,6 +83,8 @@ pub struct SetupRecord {
     pub reviewer: Option<String>,
     pub created_at: i64,
     pub reviewed_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    registration: Option<registration::Progress>,
 }
 
 fn decode_record(row: &AnyRow, company: &str, id: Uuid) -> Result<SetupRecord, Fault> {
@@ -139,6 +141,7 @@ impl Store {
             reviewer: None,
             created_at: model::now(),
             reviewed_at: None,
+            registration: None,
         };
         let snapshot = serde_json::to_string(&record).map_err(|_| Fault::Unavailable)?;
         let insert = match self.engine {
@@ -221,7 +224,7 @@ impl Store {
             .bind(company)
             .fetch_optional(&mut *tx)
             .await?;
-        authorized(projection.as_ref(), actor)?;
+        let scope = authorized(projection.as_ref(), actor)?;
         let query = self.sql(
             "SELECT requester,revision,snapshot FROM company_setup_request WHERE company_id=? AND request_id=? FOR UPDATE",
         );
@@ -231,7 +234,11 @@ impl Store {
             .fetch_optional(&mut *tx)
             .await?;
         let mut record = decode_record(&snapshot.ok_or(Fault::NotFound)?, company, id)?;
-        if record.requester == actor.fingerprint() {
+        if !scope
+            .members
+            .iter()
+            .any(|p| p.fingerprint() == record.requester && p.subject != actor.subject)
+        {
             return Err(Fault::Action);
         }
         if record.revision != review.expected_revision {
@@ -260,6 +267,17 @@ impl Store {
             .await?;
         tx.commit().await?;
         Ok(record)
+    }
+}
+
+pub mod registration;
+
+impl SetupRecord {
+    // Keep the original v1 reply closed. Even a successful retry must never disclose
+    // a published reference after the caller loses its grant.
+    pub(crate) fn legacy(mut self) -> Self {
+        self.registration = None;
+        self
     }
 }
 
