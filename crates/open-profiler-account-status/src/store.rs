@@ -70,6 +70,8 @@ pub struct ListedAccount {
     #[serde(flatten)]
     pub account: Account,
     pub can_manage: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage: Option<opensoft_open_profiler_catalog::usage::Usage>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -399,6 +401,7 @@ impl Store {
                 accounts.push(ListedAccount {
                     account: account(row, &scope, company, &provider, &reference)?,
                     can_manage: selected[index].1.can_manage(),
+                    usage: None,
                 });
             }
             if accounts.len() != selected.len() {

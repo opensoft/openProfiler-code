@@ -45,7 +45,27 @@ export interface DesktopAppStatus {
   message: string;
 }
 
+/** Sanitized company observations. Times are Unix seconds. Missing is never zero. */
+export interface QuotaWindow {
+  used_percent: number;
+  resets_at?: number | null;
+  resets_remaining?: number | null;
+}
+export interface AccountUsage {
+  observed_at: number;
+  plan?: string | null;
+  seat_assigned?: boolean | null;
+  seat_type?: string | null;
+  five_hour?: QuotaWindow | null;
+  weekly?: QuotaWindow | null;
+  has_credits?: boolean | null;
+  unlimited_credits?: boolean | null;
+  credits?: string | null;
+  api_tokens?: number | null;
+}
+
 export interface CompanyAccount {
+  usage?: AccountUsage | null;
   company_id: string;
   provider: string;
   account_ref: string;

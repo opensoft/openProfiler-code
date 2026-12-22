@@ -87,6 +87,39 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(popen.call_args.kwargs["env"]["CODEX_HOME"], "/fixture")
         self.assertNotIn("OPENAI_API_KEY", popen.call_args.kwargs["env"])
 
+    @patch("codex_enrollment._profile", return_value=Path("/fixture"))
+    @patch("codex_enrollment.check_subscription")
+    def test_usage_is_allowlisted_and_bound_to_the_verified_seat(self, check, _profile):
+        from codex_usage import collect
+        check.return_value = {
+            "planType": "business", "email": "not for output", "limitName": "private",
+            "primary": {"windowDurationMins": 10080, "usedPercent": 0},
+            "secondary": {"windowDurationMins": 300, "usedPercent": 82.5, "resetsAt": 1900000000},
+            "credits": {"balance": "0.00", "hasCredits": False, "unlimited": False, "debug": "private"},
+        }
+        with patch("codex_usage.time.time", return_value=1800000000):
+            self.assertEqual(collect(self.data, "sample", ["one"]), [{
+                "company_id": "sample-qa", "provider": "codex", "account_ref": "seat-one",
+                "usage": {"observed_at": 1800000000, "plan": "business",
+                          "five_hour": {"used_percent": 82.5, "resets_at": 1900000000},
+                          "weekly": {"used_percent": 0}, "credits": "0.00",
+                          "has_credits": False, "unlimited_credits": False},
+            }])
+        self.assertIs(check.call_args.kwargs["refresh"], False)
+        with self.assertRaises(enrollment.EnrollmentError):
+            collect(self.data, "sample", ["one", "one"])
+        with self.assertRaises(enrollment.EnrollmentError):
+            collect(self.data, "other", ["one"])
+
+    def test_no_inferred_seats_balances_or_window_duration(self):
+        from codex_usage import normalize
+        usage = normalize({"planType": "pro", "primary": {"usedPercent": 22},
+                           "credits": {"balance": "private", "hasCredits": "false"}})
+        self.assertEqual(set(usage), {"observed_at", "plan"})
+        for used in (-1, 101, True, "20", float("nan")):
+            with self.assertRaises(enrollment.EnrollmentError):
+                normalize({"planType": "team", "primary": {"windowDurationMins": 300, "usedPercent": used}})
+
 
 if __name__ == "__main__":
     unittest.main()

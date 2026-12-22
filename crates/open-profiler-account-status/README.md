@@ -256,3 +256,72 @@ expires back to the prior level, including no access after withdrawal.
 Recovery must preserve both access tables. Older servers that ignore these
 tables are unsafe to serve after access decisions. Drain them before enabling
 the feature. Fail closed if recovery cannot enforce withdrawals.
+
+## Optional account usage
+
+Set `STATUS_ACCOUNT_USAGE_FILE` to an absolute local path on the status server.
+Mount a trusted publisher's directory read-only into each status replica. The
+publisher must replace the file atomically. This optional JSON array is read
+on demand. No database changes or provider credentials are needed on the server.
+
+The desktop opts into the existing account list with the
+`X-OpenProfiler-Usage: 1` request header. Each returned row may have a
+`usage` object only for the caller's current human management grants. Match
+the exact company, provider and permanent reference. No lookup by label,
+email or alias is allowed. Workloads and read-only callers retain the original
+status-only response. Invalid or duplicate input suppresses optional usage and
+leaves account status and access controls working. Limit the file to 4 MiB
+and 4,096 unique readings. Use Unix seconds for both timestamps.
+
+Illustrative publisher file with synthetic values
+
+```json
+[
+  {
+    "company_id": "example-qa",
+    "provider": "codex",
+    "account_ref": "seat-02",
+    "usage": {
+      "observed_at": 1893456000,
+      "plan": "business",
+      "seat_assigned": true,
+      "seat_type": "standard",
+      "credits": "12.50",
+      "five_hour": { "used_percent": 25, "resets_at": 1893463200 },
+      "weekly": { "used_percent": 40, "resets_at": 1893628800 }
+    }
+  }
+]
+```
+
+Only `observed_at` is required within a reading. Each supplied window requires
+`used_percent` from 0 to 100. Include `resets_remaining` only for an explicit
+remaining allowance from the provider. A rolling window does not imply a
+specific number of resets. Include `seat_type` only with a confirmed
+`seat_assigned: true`. A plan name alone cannot establish assignment.
+For balances, `credits` is a nonnegative decimal string in provider credits,
+`has_credits` and `unlimited_credits` are optional booleans, and
+`api_tokens` is a nonnegative integer balance. Omit unknown fields instead of
+writing zeros. Never include credentials, emails, workspace names, prompt
+content or provider response bodies.
+
+### Codex publisher
+
+On the trusted Linux QA publisher, use approved company profiles with the
+existing tenant catalog and CLI. Run from the code root. This example prints
+the sanitized array to standard output after all requested profiles verify.
+
+```sh
+python3 -B integrations/codex_usage.py --catalog /private/tenant/ai/accounts/openai.json --family example max-002 team-008
+```
+
+Use the existing protected publisher workflow to deliver a successful
+snapshot. Keep the previous file on failure. Publish more often than every
+15 minutes for fresh balances. The collector uses the verified login and
+account limits readback. It matches 300 and 10,080 minute durations explicitly,
+even if the order is reversed. It cannot infer seat inventory, remaining reset
+allowances or API tokens. Other providers and billing systems can supply these
+through the same closed schema in
+[`usage.rs`](../open-profiler-catalog/src/usage.rs). Each account should have
+one merged reading with a conservative observation time. The service never
+launches the collector or changes account status based on a balance.

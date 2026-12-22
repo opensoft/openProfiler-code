@@ -1,0 +1,233 @@
+.acct-tree {
+  container-type: inline-size;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  color: #edf6ff;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.acct-caption {
+  color: #aec8db;
+  font-size: 0.84rem;
+}
+.acct-provider {
+  min-width: 0;
+  border: 1px solid #325569;
+  background: #0a1925;
+  border-radius: 12px;
+}
+.acct-tree summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+  align-items: center;
+  list-style: none;
+  min-height: 48px;
+  cursor: pointer;
+  padding: 11px 16px;
+  border-radius: 10px;
+}
+.acct-tree summary::-webkit-details-marker {
+  display: none;
+}
+.acct-tree summary::before {
+  content: "";
+  height: 7px;
+  width: 7px;
+  flex: none;
+  margin-right: 5px;
+  border: solid #93b9cc;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.acct-tree details[open] > summary::before {
+  transform: rotate(135deg);
+  border-color: #63e4c8;
+}
+.acct-tree summary:focus-visible {
+  outline: 2px solid #63e4c8;
+  outline-offset: 2px;
+}
+.acct-provider > summary {
+  background: #122d40;
+}
+.acct-provider[open] > summary {
+  border-radius: 10px 10px 0 0;
+}
+.acct-tree summary:hover {
+  background: #1b4056;
+}
+.acct-count,
+.acct-status,
+.acct-current {
+  font-weight: 600;
+  font-size: 0.8rem;
+  border-radius: 16px;
+  padding: 3px 10px;
+}
+.acct-count {
+  color: #cde6fa;
+  background: #23495e;
+}
+.acct-channel,
+.acct-summary,
+.acct-current {
+  font-size: 0.82rem;
+  color: #b2cbdc;
+}
+.acct-summary {
+  display: flex;
+  gap: 8px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.acct-status {
+  background: #213949;
+  color: #d0e3ee;
+}
+.acct-status.is-active,
+.acct-current {
+  background: #104139;
+  color: #85efd0;
+}
+.acct-status.is-paused {
+  background: #443320;
+  color: #ffcf85;
+}
+.acct-provider ul {
+  list-style: none;
+  padding: 0 12px 0 26px;
+  margin: 0;
+}
+.acct-provider li {
+  padding: 3px 0;
+}
+.acct-provider li + li {
+  border-top: 1px solid #1f3b4c;
+}
+.acct-item > summary {
+  padding: 9px 12px;
+}
+.acct-item[open] > summary {
+  background: #112a3b;
+}
+.acct-body {
+  padding: 14px 12px 12px 34px;
+  display: grid;
+  gap: 14px;
+}
+.acct-tree dl {
+  margin: 0;
+}
+.acct-tree dd {
+  margin: 0;
+  font-weight: 600;
+}
+.acct-tree dt,
+.company-accounts .acct-note,
+.acct-footer p + p {
+  color: #9bb6c8;
+  font-size: 0.81rem;
+}
+.acct-facts,
+.acct-windows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr));
+  gap: 12px;
+}
+.acct-facts dt {
+  margin-bottom: 4px;
+}
+.acct-windows {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.acct-window {
+  background: #102737;
+  border-radius: 10px;
+  border: 1px solid #29485a;
+  padding: 13px;
+  align-self: start;
+}
+.acct-line,
+.acct-window dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.acct-window .acct-line span {
+  font-size: 0.88rem;
+  color: #c3e7fc;
+}
+.acct-window meter {
+  display: block;
+  width: 100%;
+  height: 16px;
+  margin: 6px 0 10px;
+}
+.acct-window meter::-webkit-meter-bar {
+  background: #304957;
+  border: 0;
+}
+.acct-window meter::-webkit-meter-optimum-value {
+  background: #56d6b7;
+}
+.acct-window meter::-webkit-meter-suboptimum-value {
+  background: #fbca6c;
+}
+.acct-window meter::-webkit-meter-even-less-good-value {
+  background: #ff997d;
+}
+.acct-window dl {
+  display: grid;
+  gap: 6px;
+  font-size: 0.82rem;
+}
+.acct-window dd {
+  margin-left: auto;
+}
+.acct-footer {
+  gap: 10px;
+  border-top: 1px solid #284456;
+  padding-top: 12px;
+}
+.acct-footer > div {
+  min-width: 0;
+}
+.acct-footer p + p {
+  margin-top: 4px;
+}
+@container (max-width:620px) {
+  .acct-windows {
+    grid-template-columns: 1fr;
+  }
+  .acct-provider ul {
+    padding: 0 6px 0 12px;
+  }
+  .acct-body {
+    padding: 12px 6px;
+  }
+  .acct-tree summary {
+    padding: 10px;
+    gap: 6px 8px;
+  }
+  .acct-item .acct-summary {
+    gap: 6px 10px;
+  }
+}
+@container (max-width:450px) {
+  .acct-summary {
+    width: 100%;
+    margin-left: 21px;
+  }
+  .acct-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .acct-tree summary strong {
+    max-width: calc(100% - 34px);
+  }
+}

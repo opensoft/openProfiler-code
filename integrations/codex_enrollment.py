@@ -64,7 +64,7 @@ def _rpc(child, number, method, params):
             return msg["result"]
 
 
-def check_subscription(folder, email, plan):
+def check_subscription(folder, email, plan, *, refresh=True):
     """Query account and live entitlement without opening a conversation."""
     command = [
         "codex", "-c", 'forced_login_method="chatgpt"',
@@ -78,7 +78,7 @@ def check_subscription(folder, email, plan):
         try:
             _rpc(child, 1, "initialize", {"clientInfo": {"name": "openprofiler", "version": "1"}})
             _rpc(child, None, "initialized", {})
-            info = _rpc(child, 2, "account/read", {"refreshToken": True})
+            info = _rpc(child, 2, "account/read", {"refreshToken": refresh})
             account = info.get("account") or {}
             if account.get("type") != "chatgpt" or account.get("email") != email:
                 raise EnrollmentError("expected ChatGPT login required")
@@ -92,6 +92,7 @@ def check_subscription(folder, email, plan):
                     or usage.get("planType") != account["planType"]
                     or not (usage.get("primary") or usage.get("secondary"))):
                 raise EnrollmentError("subscription could not be confirmed")
+            return usage
         finally:
             child.stdin.close()
             try:
@@ -106,6 +107,12 @@ def verify_seat(catalog, family, name, *, company, request=None):
     For a desktop request, supply the authenticated current reviewer readback.
     An existing tenant inventory import is initiated directly by the publisher.
     """
+    seat, _ = observe_seat(catalog, family, name, company=company, request=request)
+    return seat
+
+
+def observe_seat(catalog, family, name, *, company, request=None, refresh=True):
+    """Return the matched registration and transient limits to the trusted caller."""
     owner = {"type": "tenant", "id": family}
     if (company != family + "-qa"
             or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", family)
@@ -126,9 +133,9 @@ def verify_seat(catalog, family, name, *, company, request=None):
     if request is not None:
         _reviewed(request, company, email)
     folder = _profile(Path.home(), family, name, email)
-    check_subscription(folder, email, seat["subscription"]["plan"])
+    limits = check_subscription(folder, email, seat["subscription"]["plan"], refresh=refresh)
     return {"account": {"provider": "codex", "account_ref": key},
-            "display_name": "Codex " + name}
+            "display_name": "Codex " + name}, limits
 
 
 def _reviewed(record, company, email):
