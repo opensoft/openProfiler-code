@@ -749,6 +749,15 @@ function Wizard({
                   key={account.provider + "/" + account.account_ref}
                   view={{ ...view, accounts: [account] }}
                   focused
+                  onSessionLost={() => {
+                    ++current.current;
+                    reset();
+                    setView(null);
+                    setLoading("");
+                    setError(
+                      "Company session expired or changed. Sign in again and check the current assignments.",
+                    );
+                  }}
                 />
               </>
             ) : (

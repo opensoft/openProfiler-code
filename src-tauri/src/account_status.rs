@@ -66,17 +66,19 @@ struct Session {
     catalog: Option<catalog::Flow>,
     company: usize,
     generation: u64,
-    token: Option<String>,
+    token: Option<std::sync::Arc<session::Grant>>,
     sign_in_url: Option<Url>,
 }
 
 pub(crate) mod access;
 pub(crate) mod catalog;
 pub(crate) mod enrollment;
+mod session;
 
 pub(crate) struct CompanyState {
     settings: Result<Vec<Config>, String>,
     session: Mutex<Session>,
+    renewal: Mutex<()>,
     pub activation: Mutex<()>,
 }
 
@@ -88,6 +90,7 @@ impl CompanyState {
                 local_data,
             ),
             session: Mutex::default(),
+            renewal: Mutex::default(),
             activation: Mutex::new(()),
         }
     }
@@ -117,10 +120,7 @@ impl CompanyState {
             .map_err(|_| "Company session unavailable")?;
         if session.company != index {
             session.company = index;
-            session.generation += 1;
-            session.catalog = None;
-            session.token = None;
-            session.sign_in_url = None;
+            session.invalidate();
         }
         Ok(())
     }
@@ -180,43 +180,6 @@ impl CompanyState {
         verify_local_undo(configs, discovery, codex_id)
     }
 
-    fn bearer(&self, company_id: &str) -> Result<(u64, String), String> {
-        let session = self
-            .session
-            .lock()
-            .map_err(|_| "Company session unavailable")?;
-        if self
-            .configs()?
-            .get(session.company)
-            .is_none_or(|entry| entry.company_id != company_id)
-        {
-            return Err("Select the company that owns the account and sign in".into());
-        }
-        let token = session
-            .token
-            .clone()
-            .ok_or("Sign in to your company before using this account")?;
-        Ok((session.generation, token))
-    }
-
-    fn verify_session(&self, generation: u64, status: StatusCode) -> Result<(), String> {
-        let mut session = self
-            .session
-            .lock()
-            .map_err(|_| "Company session unavailable")?;
-        if session.generation != generation {
-            return Err("The company session changed".into());
-        }
-        if status == StatusCode::UNAUTHORIZED {
-            session.generation += 1;
-            session.catalog = None;
-            session.token = None;
-            session.sign_in_url = None;
-            return Err("Company session expired. Sign in again".into());
-        }
-        Ok(())
-    }
-
     fn check(
         &self,
         config: &Config,
@@ -233,16 +196,16 @@ impl CompanyState {
         );
         let response = client()?
             .post(route)
-            .bearer_auth(token)
+            .bearer_auth(&token.access)
             .json(&serde_json::json!({"operation_id":id,"operation_kind":kind}))
             .send()
             .map_err(|_| "Company status is unavailable")?;
-        self.verify_session(generation, response.status())?;
+        self.verify_session(generation, &token, response.status())?;
         if !response.status().is_success() {
             return Err("Company account eligibility could not be verified".into());
         }
         let response: Admission = decode(response)?;
-        self.verify_session(generation, StatusCode::OK)?;
+        self.verify_session(generation, &token, StatusCode::OK)?;
         if response.operation_id != id
             || response.operation_kind != kind
             || response.account.company_id != config.company_id
@@ -861,10 +824,10 @@ fn setup_request(
         SetupAction::Status => "Setup request status is unavailable",
     };
     let response = request
-        .bearer_auth(token)
+        .bearer_auth(&token.access)
         .send()
         .map_err(|_| failed.to_string())?;
-    state.verify_session(generation, response.status())?;
+    state.verify_session(generation, &token, response.status())?;
     if !response.status().is_success() {
         return Err(match action {
             SetupAction::Create => "Setup request was not accepted. Check company access and retry",
@@ -873,7 +836,7 @@ fn setup_request(
         .into());
     }
     let record: SetupRecord = decode(response)?;
-    state.verify_session(generation, StatusCode::OK)?;
+    state.verify_session(generation, &token, StatusCode::OK)?;
     if !valid_setup_record(&record, &config.company_id, &submission) {
         return Err("Setup service returned a mismatched request".into());
     }
@@ -910,21 +873,24 @@ fn accounts(state: &CompanyState) -> Result<CompanyView, String> {
     let Some(config) = config.filter(|_| view.signed_in) else {
         return Ok(view);
     };
-    let (generation, token) = state.bearer(&config.company_id)?;
-    let client = client()?;
     let mut cursor = None;
+    let client = client()?;
     for _ in 0..32 {
+        let (generation, token) = state.bearer(&config.company_id)?;
+        if view.session_generation != generation {
+            return Err("The company session changed".into());
+        }
         let mut request = client
             .get(config.accounts_url())
             .header("x-openprofiler-usage", "1")
-            .bearer_auth(&token);
+            .bearer_auth(&token.access);
         if let Some(cursor) = &cursor {
             request = request.query(&[("cursor", cursor)]);
         }
         let response = request
             .send()
             .map_err(|_| "Company status is unavailable")?;
-        state.verify_session(generation, response.status())?;
+        state.verify_session(generation, &token, response.status())?;
         if !response.status().is_success() {
             return Err("Company accounts are unavailable".into());
         }
@@ -942,7 +908,7 @@ fn accounts(state: &CompanyState) -> Result<CompanyView, String> {
         }
         view.accounts.extend(page.accounts);
         if page.next_cursor.is_none() {
-            state.verify_session(generation, StatusCode::OK)?;
+            state.verify_session(generation, &token, StatusCode::OK)?;
             view.bindings = config
                 .profiles
                 .iter()
@@ -1105,12 +1071,12 @@ fn set_status(state: &CompanyState, edit: Edit) -> Result<EditResult, String> {
             edit.provider,
             edit.account_ref
         ))
-        .bearer_auth(token)
+        .bearer_auth(&token.access)
         .json(&serde_json::json!({"desired_status":edit.desired_status,
             "expected_revision":edit.expected_revision,"request_id":edit.request_id}))
         .send()
         .map_err(|_| UNCERTAIN_WRITE)?;
-    state.verify_session(generation, response.status())?;
+    state.verify_session(generation, &token, response.status())?;
     let outcome = match response.status() {
         StatusCode::OK => edit.acknowledgement(decode(response).map_err(|_| UNCERTAIN_WRITE)?)?,
         StatusCode::CONFLICT => edit.conflict(decode(response).map_err(|_| UNCERTAIN_WRITE)?)?,
@@ -1119,7 +1085,7 @@ fn set_status(state: &CompanyState, edit: Edit) -> Result<EditResult, String> {
         }
         _ => return Err(UNCERTAIN_WRITE.into()),
     };
-    state.verify_session(generation, StatusCode::OK)?;
+    state.verify_session(generation, &token, StatusCode::OK)?;
     Ok(EditResult { outcome })
 }
 
@@ -1137,10 +1103,7 @@ pub(crate) fn company_sign_out(state: State<'_, CompanyState>) -> Result<(), Str
         .session
         .lock()
         .map_err(|_| "Company session unavailable")?;
-    session.generation += 1;
-    session.catalog = None;
-    session.token = None;
-    session.sign_in_url = None;
+    session.invalidate();
     Ok(())
 }
 
@@ -1176,9 +1139,7 @@ fn sign_in(state: &CompanyState) -> Result<(), String> {
             .session
             .lock()
             .map_err(|_| "Company session unavailable")?;
-        session.generation += 1;
-        session.catalog = None;
-        session.token = None;
+        session.invalidate();
         (session.company, session.generation)
     };
     let config = state
@@ -1214,7 +1175,7 @@ fn sign_in(state: &CompanyState) -> Result<(), String> {
         return Err("The company session changed".into());
     }
     session.sign_in_url = None;
-    session.token = Some(token?);
+    session.token = Some(std::sync::Arc::new(token?));
     Ok(())
 }
 
@@ -1227,7 +1188,7 @@ fn browser_login(
     client_id: &str,
     remember_url: impl FnOnce(&Url) -> Result<(), String>,
     current: impl Fn() -> bool,
-) -> Result<String, String> {
+) -> Result<session::Grant, String> {
     let listener =
         TcpListener::bind("127.0.0.1:0").map_err(|_| "Could not open the login callback")?;
     listener
@@ -1288,11 +1249,6 @@ fn browser_login(
             }
         }
     };
-    #[derive(Deserialize)]
-    struct Token {
-        access_token: String,
-        token_type: String,
-    }
     let response = client()?
         .post(endpoint(&config.token_endpoint)?)
         .form(&[
@@ -1307,14 +1263,7 @@ fn browser_login(
     if !response.status().is_success() {
         return Err("Company token exchange failed".into());
     }
-    let grant: Token = decode(response)?;
-    if !grant.token_type.eq_ignore_ascii_case("bearer")
-        || grant.access_token.is_empty()
-        || grant.access_token.len() > 16 * 1024
-    {
-        return Err("Invalid company login response".into());
-    }
-    Ok(grant.access_token)
+    decode::<session::TokenReply>(response)?.grant(None)
 }
 
 #[derive(Debug, PartialEq, Eq)]

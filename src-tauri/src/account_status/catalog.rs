@@ -181,7 +181,7 @@ fn url(config: &Config) -> String {
 fn browse(config: &Config, current: impl Fn() -> bool) -> Result<(Value, Step), String> {
     let id = config.catalog_client_id.as_deref().ok_or(DENIED)?;
     let token = browser_login(config, id, |_| Ok(()), &current)?;
-    inventory(config, token, &local_store()?, current)
+    inventory(config, token.access, &local_store()?, current)
 }
 fn inventory(
     config: &Config,
@@ -554,6 +554,7 @@ mod tests {
         let state = CompanyState {
             settings: Ok(vec![]),
             session: Default::default(),
+            renewal: Default::default(),
             activation: Default::default(),
         };
         let id = Uuid::new_v4();

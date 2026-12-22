@@ -49,6 +49,26 @@ export function CompanyAccounts({
   const [busy, setBusy] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const sessionRequest = useRef(0);
+  const [resumeAccess, setResumeAccess] = useState<string | null>(null);
+  const signInButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (resumeAccess && !busy && !view?.signed_in)
+      signInButton.current?.focus();
+  }, [resumeAccess, busy, view?.signed_in]);
+
+  function accessSessionLost() {
+    ++request.current;
+    setPending(null);
+    setChecked(null);
+    setResumeAccess(view?.company_id ?? null);
+    setView((old) =>
+      old ? { ...old, signed_in: false, accounts: [], bindings: [] } : null,
+    );
+    setError(
+      "Company session expired or changed. Sign in again to reload Company access. Check Recent activity before retrying a change.",
+    );
+    onCompanyViewChanged?.();
+  }
   const [pending, setPending] = useState<CompanyAccountEdit | null>(null);
   const request = useRef(0);
 
@@ -103,6 +123,7 @@ export function CompanyAccounts({
   }, [refreshEpoch, refresh]);
 
   async function session(action: "company_sign_in" | "company_sign_out") {
+    if (action === "company_sign_out") setResumeAccess(null);
     onCompanyViewChanged?.();
     const current = ++sessionRequest.current;
     ++request.current;
@@ -138,6 +159,7 @@ export function CompanyAccounts({
   }
 
   async function selectCompany(companyId: string) {
+    setResumeAccess(null);
     onCompanyViewChanged?.();
     ++request.current;
     setView((old) =>
@@ -293,6 +315,7 @@ export function CompanyAccounts({
               className="button button--primary"
               type="button"
               disabled={busy}
+              ref={signInButton}
               onClick={() => void session("company_sign_in")}
             >
               Sign in to company
@@ -315,6 +338,8 @@ export function CompanyAccounts({
       ) : null}
       {view?.signed_in && checked && !busy && !error ? (
         <CompanyAccess
+          onSessionLost={accessSessionLost}
+          initiallyOpen={!!resumeAccess && resumeAccess === view.company_id}
           key={
             view.company_id +
             "/" +

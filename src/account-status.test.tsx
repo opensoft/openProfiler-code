@@ -53,6 +53,78 @@ afterEach(async () => {
 });
 
 describe("company accounts", () => {
+  it("clears expired access, reloads the matrix after sign-in and never replays the action", async () => {
+    const view = { ...inventory("active"), session_generation: 11 };
+    const account = { provider: "claude", account_ref: "account-a" };
+    const cell = {
+      account,
+      target: "worker",
+      level: "use",
+      manage: false,
+      until: 2000000000,
+      temporary: { restores: "read" },
+      pending: null,
+      can_review: false,
+    };
+    const matrix = {
+      company_id: view.company_id,
+      actor: "reviewer",
+      revision: "1-1",
+      managed: [account],
+      columns: [
+        {
+          id: "worker",
+          label: "Medx",
+          workload: {
+            factory_instance: "Medx",
+            environment: "qa",
+            role: "runner",
+          },
+        },
+      ],
+      cells: [cell],
+      history: [],
+    };
+    native
+      .mockResolvedValueOnce(view)
+      .mockResolvedValueOnce(matrix)
+      .mockRejectedValueOnce("Company session expired. Sign in again")
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ ...view, session_generation: 13 })
+      .mockResolvedValueOnce({
+        ...matrix,
+        revision: "1-2",
+        cells: [{ ...cell, level: "read", until: null, temporary: undefined }],
+      });
+    await act(async () =>
+      root.render(<CompanyAccounts profiles={[]} desktopActivePaths={[]} />),
+    );
+    for (const label of [
+      "Company access +",
+      "Use account",
+      "End temporary access",
+      "Confirm end",
+    ]) {
+      await act(async () => button(label).click());
+    }
+    expect(container.textContent).toContain("Sign in again");
+    expect(container.textContent).not.toContain("Fixture account");
+    expect(container.textContent).not.toContain("Sign out");
+    expect(document.activeElement).toBe(button("Sign in to company"));
+    await act(async () => button("Sign in to company").click());
+    expect(button("View status")).toBeTruthy();
+    expect(container.textContent).not.toContain("Confirm end");
+    const calls = native.mock.calls.filter(
+      ([name]) => name === "company_access",
+    );
+    expect(calls).toHaveLength(3);
+    expect(calls[1][1].action.change.kind).toBe("end_temporary");
+    expect(calls[2][1]).toEqual({
+      companyId: view.company_id,
+      sessionGeneration: 13,
+      action: null,
+    });
+  });
   it.each(["active", "paused", "unknown"] as const)(
     "shows a %s account without edit controls unless explicitly granted",
     async (status) => {
