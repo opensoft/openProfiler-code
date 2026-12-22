@@ -95,11 +95,15 @@ type Selection = { account: Account; column: Column; cell?: Cell };
 export function CompanyAccess({
   view,
   focused = false,
+  initiallyOpen = false,
+  onSessionLost,
 }: {
   view: CompanyView;
   focused?: boolean;
+  initiallyOpen?: boolean;
+  onSessionLost?: () => void;
 }) {
-  const [show, setShow] = useState(focused);
+  const [show, setShow] = useState(focused || initiallyOpen);
   const [data, setData] = useState<Matrix | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [busy, setBusy] = useState(false);
@@ -146,14 +150,25 @@ export function CompanyAccess({
       if (action)
         setNotice(decision(action.change) + " · " + name(action.account, view));
     } catch (err) {
-      if (seq.current === request) setError(String(err));
+      if (seq.current !== request) return;
+      const message = String(err);
+      if (
+        onSessionLost &&
+        /company session (expired|changed)|company sign-in changed|sign in to your company/i.test(
+          message,
+        )
+      ) {
+        onSessionLost();
+        return;
+      }
+      setError(message);
     } finally {
       if (seq.current === request) setBusy(false);
     }
   };
   useEffect(() => {
-    if (focused) void load();
-  }, [focused]);
+    if (focused || initiallyOpen) void load();
+  }, [focused, initiallyOpen]);
   const toggle = () => {
     if (show) {
       ++seq.current;

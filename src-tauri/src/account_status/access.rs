@@ -125,10 +125,10 @@ fn scoped(
     };
     let response = req
         .header("OpenProfiler-Access-History", "2")
-        .bearer_auth(token)
+        .bearer_auth(&token.access)
         .send()
         .map_err(|_| "Access unavailable. Refresh to check the current decision.")?;
-    state.verify_session(current, response.status())?;
+    state.verify_session(current, &token, response.status())?;
     match response.status() {
         StatusCode::OK => (),
         StatusCode::CONFLICT => {
@@ -138,7 +138,7 @@ fn scoped(
         _ => return Err("Company access is unavailable. Refresh and try again.".into()),
     }
     let result: Matrix = decode(response)?;
-    state.verify_session(current, StatusCode::OK)?;
+    state.verify_session(current, &token, StatusCode::OK)?;
     if result.company_id != company
         || result.actor.len() != 64
         || result.revision.is_empty()

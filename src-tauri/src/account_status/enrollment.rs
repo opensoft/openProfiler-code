@@ -78,10 +78,10 @@ pub(crate) async fn company_enrollment(
             _ => return Err("Invalid company registration.".into()),
         };
         let response = req
-            .bearer_auth(token)
+            .bearer_auth(&token.access)
             .send()
             .map_err(|_| "Company unavailable. Refresh to check the result.")?;
-        state.verify_session(generation, response.status())?;
+        state.verify_session(generation, &token, response.status())?;
         match response.status() {
             StatusCode::OK => (),
             StatusCode::CONFLICT => {
@@ -102,7 +102,7 @@ pub(crate) async fn company_enrollment(
         } else {
             decode(response)?
         };
-        state.verify_session(generation, StatusCode::OK)?;
+        state.verify_session(generation, &token, StatusCode::OK)?;
         if tickets.len() > 50
             || tickets.iter().any(|t| {
                 !t.valid(&company_id)
@@ -144,7 +144,7 @@ pub(crate) async fn verify_subscription(
         return Err("Invalid subscription".into());
     }
     let check = move || {
-        let (generation, _) = app.state::<CompanyState>().bearer(&company_id)?;
+        let (generation, _) = app.state::<CompanyState>().snapshot(&company_id)?;
         if generation != session_generation {
             return Err("Company sign-in changed.".to_string());
         }
