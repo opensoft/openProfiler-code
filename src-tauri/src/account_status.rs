@@ -72,6 +72,7 @@ struct Session {
 
 pub(crate) mod access;
 pub(crate) mod catalog;
+pub(crate) mod enrollment;
 
 pub(crate) struct CompanyState {
     settings: Result<Vec<Config>, String>,
@@ -184,10 +185,10 @@ impl CompanyState {
             .session
             .lock()
             .map_err(|_| "Company session unavailable")?;
-        if !self
+        if self
             .configs()?
             .get(session.company)
-            .is_some_and(|entry| entry.company_id == company_id)
+            .is_none_or(|entry| entry.company_id != company_id)
         {
             return Err("Select the company that owns the account and sign in".into());
         }

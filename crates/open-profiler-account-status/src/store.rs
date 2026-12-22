@@ -200,6 +200,15 @@ impl Store {
     }
 
     pub async fn publish(&self, company: &str, projection: Projection) -> Result<(), Fault> {
+        self.publish_registration(company, projection, None).await
+    }
+
+    pub(crate) async fn publish_registration(
+        &self,
+        company: &str,
+        projection: Projection,
+        link: Option<setup::registration::Link>,
+    ) -> Result<(), Fault> {
         if !model::key(company) || !projection.valid(model::now()) {
             return Err(Fault::Invalid);
         }
@@ -219,6 +228,10 @@ impl Store {
             .fetch_one(&mut *tx)
             .await?;
         let generation: i64 = row.try_get("generation")?;
+        if let Some(link) = link {
+            self.link_registration(&mut tx, company, &projection, link, &row)
+                .await?;
+        }
         if generation >= projection.generation {
             if generation == projection.generation && snapshot_value(&row)? == snapshot {
                 tx.commit().await?;

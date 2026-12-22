@@ -14,8 +14,13 @@ pub fn valid_claim(
         return false;
     }
     match (provider, mode, intended_use) {
-        ("zai", "standard_api", "omniroute_qa") => identity.contains('@'),
-        ("codex", "subscription", "desktop") => valid_login(identity),
+        (
+            "zai" | "openai" | "anthropic" | "google" | "xai" | "deepseek" | "mistral" | "qwen"
+            | "kimi" | "cohere",
+            "standard_api",
+            "omniroute_qa",
+        )
+        | ("codex" | "claude", "subscription", "desktop") => valid_login(identity),
         _ => false,
     }
 }
@@ -38,9 +43,90 @@ fn valid_login(identity: &str) -> bool {
         })
 }
 
+/// An inert proposal. Only the publisher can assign users. Workloads use 009.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RegistrationRequest {
+    pub label: String,
+    pub users: Vec<UserAssignment>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct UserAssignment {
+    pub target: String,
+    pub use_account: bool,
+}
+
+impl RegistrationRequest {
+    pub fn valid(&self) -> bool {
+        let mut seen = std::collections::BTreeSet::new();
+        (1..=48).contains(&self.label.len())
+            && self.label.as_bytes()[0].is_ascii_alphanumeric()
+            && self
+                .label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            && self.users.len() <= 32
+            && self.users.iter().all(|u| {
+                u.target.len() == 64
+                    && u.target.bytes().all(|b| b.is_ascii_hexdigit())
+                    && seen.insert(&u.target)
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_modes_and_assignments_are_closed() {
+        let catalog: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/provider-catalog.json")).unwrap();
+        let email = "user@example.invalid";
+        for item in catalog["providers"].as_array().unwrap() {
+            let id = item["id"].as_str().unwrap();
+            assert!(item["actions"]["console"]
+                .as_str()
+                .unwrap()
+                .starts_with("https://"));
+            assert!(valid_claim(id, "standard_api", "qa", "omniroute_qa", email));
+            assert!(!valid_claim(id, "subscription", "qa", "desktop", email));
+        }
+        assert!(!valid_claim(
+            "zai",
+            "coding_plan",
+            "qa",
+            "omniroute_qa",
+            email
+        ));
+        assert!(!valid_claim(
+            "other",
+            "standard_api",
+            "qa",
+            "omniroute_qa",
+            email
+        ));
+        assert!(serde_json::from_str::<RegistrationRequest>(
+            r#"{"label":"work","users":[],"api_key":"forbidden"}"#
+        )
+        .is_err());
+        let user = UserAssignment {
+            target: "a".repeat(64),
+            use_account: false,
+        };
+        let mut request = RegistrationRequest {
+            label: "team-001".into(),
+            users: vec![user.clone()],
+        };
+        assert!(request.valid());
+        request.users.push(user);
+        assert!(!request.valid());
+        request.users.clear();
+        request.label = "../bad".into();
+        assert!(!request.valid());
+    }
 
     #[test]
     fn subscriptions_are_separate_from_api_connections() {

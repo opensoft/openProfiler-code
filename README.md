@@ -17,6 +17,24 @@ cargo test -p opensoft-open-profiler-core
 cargo test -p opensoft-open-profiler-broker
 ```
 
+## Add a company account in QA
+
+Select **Add account** in the header. Sign in to the company and choose either
+Codex or Claude for a subscription, or the separate API card for a provider.
+On Windows or Linux, the subscription check needs the provider's native CLI
+on PATH. Complete the sign-in in your browser. The check uses a temporary
+profile and leaves your existing profiles and sessions alone. API providers
+open their official console. Keep passwords and API keys out of the app.
+
+Request verification and give the request ID to your company reviewer.
+Use **Add account → Resume a request** to continue after independent review.
+Choose a label and the users who need status visibility or use, then request
+registration. The company publisher must authorize the assignments. Refresh
+after publication to check status. A manager can then request time-limited
+workload access in Company access. Registration leaves the account inactive
+until someone explicitly activates it. It does not store a provider login or
+enable an OmniRoute connection.
+
 See [hosted service setup](crates/open-profiler-account-status/README.md)
 and the [broker CLI contract](https://github.com/opensoft/openProfiler-spec/blob/main/docs/broker-cli.md).
 Application CI runs here. Windows signing, installer builds and releases run

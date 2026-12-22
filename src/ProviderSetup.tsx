@@ -28,7 +28,7 @@ type SetupRecord = {
 function providerStage(id: string): string {
   if (id === "zai") return "QA review request";
   if (id === "openai") return "Codex subscriptions";
-  return "Guide only";
+  return "API guide";
 }
 
 function requestMessage(record: SetupRecord, codex: boolean) {
@@ -190,14 +190,13 @@ export function ProviderSetup({
       <div className="provider-setup__header">
         <div>
           <p className="eyebrow">Provider accounts</p>
-          <h2>Set up a provider account</h2>
+          <h2>Provider guides and status</h2>
           <p>
-            Choose a model maker, sign in on its official site, then check the
-            company account record.
+            Use Add account above to sign in, verify and register a new account.
           </p>
         </div>
         <button
-          className="button button--primary"
+          className="button"
           type="button"
           aria-expanded={expanded}
           onClick={() => {
@@ -250,8 +249,8 @@ export function ProviderSetup({
           <div className="provider-setup__steps">
             <h3>{provider.name} setup</h3>
             <p>
-              You can request company review for a Codex subscription or Z.ai
-              Standard API account. Other providers offer setup guidance.
+              Use Add account at the top of the window for subscriptions and API
+              accounts.
             </p>
             {selected === "zai" ? (
               <>

@@ -322,6 +322,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_snapshot,
             account_status::company_accounts,
+            account_status::enrollment::company_enrollment,
+            account_status::enrollment::verify_subscription,
+            account_status::enrollment::cancel_subscription_check,
             account_status::access::company_access,
             account_status::company_create_setup_request,
             account_status::company_setup_request_status,

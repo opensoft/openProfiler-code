@@ -19,8 +19,8 @@ Terminate HTTPS on the deployment's ingress and keep the container listener on t
 The optional `setup_reviewers` field in `STATUS_IDENTITY_FILE` maps a
 company to explicit reviewer principals. A reviewer must also be a current
 member of that company's binding projection and cannot approve their own
-request. The setup request API accepts Z.ai Standard API for QA OmniRoute and Codex
-subscriptions for QA desktop use. It stores declared account email and opaque evidence references,
+request. The setup request API accepts Codex and Claude desktop subscriptions and
+the ten listed Standard API providers in QA. It stores declared account email and opaque evidence references,
 never a key, and does not modify the account projection or vault. See the
 [setup request contract](https://github.com/opensoft/openProfiler-spec/blob/main/specs/008-provider-account-setup/contracts/setup-request-v1.md).
 
@@ -143,6 +143,22 @@ A trusted publisher supplies the version 1 private catalog and an independent po
 ```
 
 Replace the expired placeholder with a future Unix timestamp within 24 hours. Publish exactly one verified numeric GitHub link per subject and client. Refresh the policy alongside each complete account projection, including renewals. Match the writer's generation and catalog digest. A mismatch stops reads until the snapshots agree. Visibility requires both the profile assignment and a human account grant for the same provider and account reference. An account can be visible while paused.
+
+## Register an approved account
+
+Deploy the new service on all replicas before accepting registration proposals.
+In addition to the existing setup routes, the signed-in desktop needs GET on
+the setup collection and GET and PUT on the individual registration resource.
+Keep control routes private. Use the publisher's reviewed tenant account and
+explicit user decisions with `integrations/account_registration.py`. Its
+`prepare_registration` output is the body for the publisher-only
+`PUT /v1/control/companies/{company}/setup-registrations`. Persist the new
+approved projection in the renewal policy as part of the publishing procedure.
+The service checks the subscription or API identity against the reviewed
+request, preserves existing decisions and registers a new Unknown account.
+Management grants, temporary workload access, credential enrollment and
+connection approval are separate operations. See the
+[registration contract](https://github.com/opensoft/openProfiler-spec/blob/main/specs/008-provider-account-setup/contracts/registration-v1.md).
 
 ## Enroll a Codex subscription
 

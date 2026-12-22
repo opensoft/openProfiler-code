@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod setup;
+pub mod subscription;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
