@@ -15,7 +15,6 @@ import tempfile
 import uuid
 
 FILES = ("codex_enrollment.py", "codex_usage.py", "usage_runner.py")
-AZ = "/usr/bin/az"
 
 
 def check_private(path, directory=False):
@@ -98,11 +97,14 @@ def qa_environment(tenant, subscription):
         for name in ("azureProfile.json", "msal_token_cache.json"):
             copy_cache(source / name, Path(private) / name)
         env = dict(os.environ, AZURE_CONFIG_DIR=private, AZURE_CORE_COLLECT_TELEMETRY="no")
-        az = [AZ, "account"]
-        subprocess.run([*az, "set", f"--subscription={subscription}"], env=env,
-                       check=True, capture_output=True, timeout=20)
-        result = subprocess.run([*az, "show", "-o", "json"], env=env,
-                                check=True, capture_output=True, timeout=20)
+        subprocess.run(
+            ["/usr/bin/az", "account", "set", f"--subscription={subscription}"],
+            env=env, check=True, capture_output=True, timeout=20,
+        )
+        result = subprocess.run(
+            ["/usr/bin/az", "account", "show", "-o", "json"],
+            env=env, check=True, capture_output=True, timeout=20,
+        )
         account = json.loads(result.stdout)
         if account["tenantId"] != tenant or account["id"] != subscription:
             raise ValueError("Wrong subscription or tenant")
@@ -115,7 +117,7 @@ def run(root, tenant, subscription):
         check_private(root / name)
     with qa_environment(tenant, subscription) as env:
         result = subprocess.run(
-            [sys.executable, "-I", "-B", str(root / "qa_usage.py")],
+            ["/usr/bin/python3", "-I", "-B", "qa_usage.py"],
             cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, timeout=280,
         )

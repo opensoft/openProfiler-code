@@ -133,9 +133,9 @@ class PublisherTest(unittest.TestCase):
 
             cli.side_effect = simulate
             self.assertEqual(runner.run(self.root, TENANT, SUBSCRIPTION), status)
-            self.assertEqual(calls[0][0][1:], ["account", "set", f"--subscription={SUBSCRIPTION}"])
-            self.assertEqual(calls[1][0][1:], ["account", "show", "-o", "json"])
-            self.assertEqual(calls[2][0][1:], ["-I", "-B", str(self.root / "qa_usage.py")])
+            self.assertEqual(calls[0][0], ["/usr/bin/az", "account", "set", f"--subscription={SUBSCRIPTION}"])
+            self.assertEqual(calls[1][0], ["/usr/bin/az", "account", "show", "-o", "json"])
+            self.assertEqual(calls[2][0], ["/usr/bin/python3", "-I", "-B", "qa_usage.py"])
             self.assertEqual(len({directory for _, directory in calls}), 1)
             self.assertFalse(calls[0][1].exists())
             self.assertEqual((self.profile / "azureProfile.json").read_text(), "synthetic")
