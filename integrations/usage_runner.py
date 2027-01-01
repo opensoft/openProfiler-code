@@ -89,6 +89,9 @@ def copy_cache(source, target):
 
 @contextlib.contextmanager
 def qa_environment(tenant, subscription):
+    # Enforce canonical IDs at the subprocess boundary, even for library callers.
+    if str(uuid.UUID(tenant)) != tenant or str(uuid.UUID(subscription)) != subscription:
+        raise ValueError("Expected canonical Azure identifiers")
     # Only the child CLI sees this account selection. Never switch the bench.
     with tempfile.TemporaryDirectory(prefix="openprofiler-qa-", dir="/dev/shm") as private:
         source = Path.home() / ".azure"
@@ -96,7 +99,7 @@ def qa_environment(tenant, subscription):
             copy_cache(source / name, Path(private) / name)
         env = dict(os.environ, AZURE_CONFIG_DIR=private, AZURE_CORE_COLLECT_TELEMETRY="no")
         az = [AZ, "account"]
-        subprocess.run([*az, "set", "--subscription", subscription], env=env,
+        subprocess.run([*az, "set", f"--subscription={subscription}"], env=env,
                        check=True, capture_output=True, timeout=20)
         result = subprocess.run([*az, "show", "-o", "json"], env=env,
                                 check=True, capture_output=True, timeout=20)

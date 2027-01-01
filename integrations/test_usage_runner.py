@@ -12,6 +12,10 @@ from unittest.mock import patch
 import usage_runner as runner
 
 
+TENANT = "00000000-0000-0000-0000-000000000001"
+SUBSCRIPTION = "00000000-0000-0000-0000-000000000002"
+
+
 class PublisherTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -50,8 +54,9 @@ class PublisherTest(unittest.TestCase):
                 runner.install(self.root, self.bundle)
         with self.assertRaises(ValueError):
             runner.install(self.root, self.bundle | {"../file": b""})
+        malformed = self.bundle | {"usage_runner.py": base64.b64encode(b"(")}
         with self.assertRaises(SyntaxError):
-            runner.install(self.root, self.bundle | {"usage_runner.py": base64.b64encode(b"(")})
+            runner.install(self.root, malformed)
         self.assertFalse(any((self.root / name).exists() for name in runner.FILES))
 
     def test_replace_failure_restores_the_old_bundle(self):
@@ -75,7 +80,7 @@ class PublisherTest(unittest.TestCase):
         cache = self.profile / "msal_token_cache.json"
         cache.unlink()
         cache.symlink_to(self.root / "company.json")
-        with self.assertRaises(OSError), runner.qa_environment("tenant", "sub"):
+        with self.assertRaises(OSError), runner.qa_environment(TENANT, SUBSCRIPTION):
             self.fail("linked sign-in was accepted")
         cli.assert_not_called()
 
@@ -91,13 +96,20 @@ class PublisherTest(unittest.TestCase):
             runner.install(self.root, self.bundle)
 
     @patch("usage_runner.subprocess.run")
+    def test_rejects_non_uuid_before_running_azure(self, cli):
+        runner.install(self.root, self.bundle)
+        with self.assertRaises(ValueError):
+            runner.run(self.root, TENANT, "--help")
+        cli.assert_not_called()
+
+    @patch("usage_runner.subprocess.run")
     def test_wrong_scope_stops_before_publisher(self, cli):
         runner.install(self.root, self.bundle)
         for key in ("id", "tenantId"):
             cli.reset_mock()
-            cli.return_value.stdout = json.dumps({"id": "sub", "tenantId": "tenant", key: "other"})
+            cli.return_value.stdout = json.dumps({"id": SUBSCRIPTION, "tenantId": TENANT, key: "other"})
             with self.assertRaises(ValueError):
-                runner.run(self.root, "tenant", "sub")
+                runner.run(self.root, TENANT, SUBSCRIPTION)
             self.assertEqual(cli.call_count, 2)
             self.assertFalse(Path(cli.call_args.kwargs["env"]["AZURE_CONFIG_DIR"]).exists())
 
@@ -117,11 +129,11 @@ class PublisherTest(unittest.TestCase):
                 if argv[1:3] == ["account", "set"]:
                     (private / "azureProfile.json").write_text("selected")
                 return subprocess.CompletedProcess(argv, status if len(calls) == 3 else 0,
-                                                   b'{"tenantId":"tenant","id":"sub"}')
+                                                   json.dumps({"tenantId": TENANT, "id": SUBSCRIPTION}))
 
             cli.side_effect = simulate
-            self.assertEqual(runner.run(self.root, "tenant", "sub"), status)
-            self.assertEqual(calls[0][0][1:], ["account", "set", "--subscription", "sub"])
+            self.assertEqual(runner.run(self.root, TENANT, SUBSCRIPTION), status)
+            self.assertEqual(calls[0][0][1:], ["account", "set", f"--subscription={SUBSCRIPTION}"])
             self.assertEqual(calls[1][0][1:], ["account", "show", "-o", "json"])
             self.assertEqual(calls[2][0][1:], ["-I", "-B", str(self.root / "qa_usage.py")])
             self.assertEqual(len({directory for _, directory in calls}), 1)
@@ -132,7 +144,7 @@ class PublisherTest(unittest.TestCase):
     def test_cli_timeout_leaves_no_copy(self, cli):
         runner.install(self.root, self.bundle)
         with self.assertRaises(subprocess.TimeoutExpired):
-            runner.run(self.root, "tenant", "sub")
+            runner.run(self.root, TENANT, SUBSCRIPTION)
         self.assertFalse(Path(cli.call_args.kwargs["env"]["AZURE_CONFIG_DIR"]).exists())
 
 
