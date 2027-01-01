@@ -32,6 +32,8 @@ open. **Refresh status** retrieves newer readings. Values older than 15 minutes
 and percentages for windows whose reset has passed are hidden. The company
 status remains authoritative for eligibility regardless of the readings.
 
+For a trusted Windows publisher, follow the [QA task installation and recovery guide](integrations/usage-publisher.md).
+
 ## Add a company account in QA
 
 Select **Add account** in the header. Sign in to the company and choose either
